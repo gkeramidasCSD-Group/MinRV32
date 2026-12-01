@@ -22,6 +22,7 @@ set -euo pipefail
 #   isa          run_tests.sh (every test that has a .sig file)
 #   trace        run_test.sh --trace addi_only, then check the trace output
 #   stall        run_tests.sh with FORWARDING_ENABLE=false
+#   riscv-tests  run_riscv_tests.sh with forwarding and in stall-only mode
 #   golden       check_goldens.sh (Spike signatures against tests/isa/*.sig)
 #   schematic    gen_schematic.sh --all (SVG schematic of every RTL entity)
 #   digitaljs    gen_schematic.sh --digitaljs for alu, and for top with the
@@ -92,7 +93,7 @@ Copies the repository into <out>/repo and runs every step of the flow there
 implementation, LaTeX manual, clean). Runs in the background by default.
 
 Steps: build unit waves isa trace stall golden schematic digitaljs
-       digitaljs-sim vivado-sim vivado-impl latex clean
+       digitaljs-sim riscv-tests vivado-sim vivado-impl latex clean
 
 Example:
   ./scripts/health_check.sh --xilinx-dir /tools/Xilinx \
@@ -106,7 +107,7 @@ die() {
 }
 
 ALL_STEPS=(build unit waves isa trace stall golden schematic digitaljs
-           digitaljs-sim vivado-sim vivado-impl latex clean)
+           digitaljs-sim riscv-tests vivado-sim vivado-impl latex clean)
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -306,7 +307,7 @@ missing_tools() {
   case "${step}" in
     build)                need=("${riscv[@]}") ;;
     unit)                 need=("${GHDL_BIN}") ;;
-    waves|isa|trace|stall) need=("${GHDL_BIN}" "${riscv[@]}") ;;
+    waves|isa|trace|stall|riscv-tests) need=("${GHDL_BIN}" "${riscv[@]}") ;;
     golden)               need=("${SPIKE_BIN}" "${riscv[@]}") ;;
     schematic)            need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node) ;;
     digitaljs|digitaljs-sim) need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node npm
@@ -322,6 +323,9 @@ missing_tools() {
   if [[ "${step}" == digitaljs* && ${#missing[@]} -eq 0 ]]; then
     NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('yosys2digitaljs/core')" \
       >/dev/null 2>&1 || missing+=("yosys2digitaljs (npm module)")
+  fi
+  if [[ "${step}" == riscv-tests && ! -d "${REPO}/third_party/riscv-tests/isa" ]]; then
+    missing+=("third_party/riscv-tests (git submodule update --init)")
   fi
   if [[ "${step}" == digitaljs-sim && ${#missing[@]} -eq 0 ]]; then
     NODE_PATH="${DJS_NODE_PATH:-$(npm root -g 2>/dev/null)}" node -e "require('digitaljs')" \
@@ -443,6 +447,11 @@ step_digitaljs() {
     || { echo "missing build/schematics/top.digitaljs.json"; return 1; }
   grep -q '\[INIT\] imem_dp' "${out}" || { echo "imem_dp was not loaded by --mem-init"; return 1; }
   grep -q '\[INIT\] dmem' "${out}" || { echo "dmem was not loaded by --mem-init"; return 1; }
+}
+
+step_riscv_tests() {
+  ./scripts/run_riscv_tests.sh
+  FORWARDING_ENABLE=false ./scripts/run_riscv_tests.sh
 }
 
 step_digitaljs_sim() {

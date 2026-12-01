@@ -49,6 +49,7 @@ writes.
 | 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `ASM=`, `FETCH:`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |
 | 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` (the core uses stalls instead of forwarding) |
 | 7 | `./scripts/check_goldens.sh` | `Results: 12 match, 0 differ out of 12 golden files.` |
+| 7a | `./scripts/run_riscv_tests.sh` | `Results: 40 passed, 2 expected failures, 0 failed out of 42 tests.` (needs `git submodule update --init`) |
 | 8 | `./scripts/gen_schematic.sh --all` | `Done: 24 generated, 0 failed.` (one schematic per entity in `rtl/`) |
 | 9 | `./scripts/gen_schematic.sh --digitaljs alu` | `Done: 1 generated, 0 failed.` |
 | 10 | `./scripts/gen_schematic.sh --digitaljs --mem-init imem_dp=build/full_core.text.hex --mem-init dmem=build/full_core.data.hex top` | A line `[INIT] imem_dp...: 173 word(s) loaded`, four `[INIT] dmem...` lines, and `Done: 1 generated, 0 failed.` |

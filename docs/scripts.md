@@ -102,6 +102,19 @@ Usage:
 
 Set `MAX_CYCLES`, `GHDL`, or `GHDL_STD` beforehand if all runs should share the same overrides.
 
+## `run_riscv_tests.sh`
+
+Runs the official `rv32ui` programs of riscv-tests (git submodule `third_party/riscv-tests`) on the core and checks that each of them reports a pass.
+
+- Uses the environment in `tests/riscv-tests/riscv_test.h`; the programs themselves are unchanged.
+- Two tests are expected to fail and reported as `XFAIL` (see [Official RISC-V tests](riscv_tests.md)).
+- Honors `FORWARDING_ENABLE`, `MAX_CYCLES`, `GHDL` and the toolchain variables of `build_prog.sh`.
+
+```sh
+./scripts/run_riscv_tests.sh
+./scripts/run_riscv_tests.sh add lw
+```
+
 ## `gen_golden.sh`
 
 Generates the golden signature of a test with the Spike ISA simulator.
@@ -168,6 +181,7 @@ The steps, in run order:
 | `golden` | `check_goldens.sh` |
 | `schematic` | `gen_schematic.sh --all` |
 | `digitaljs` | `gen_schematic.sh --digitaljs alu`, and `gen_schematic.sh --digitaljs` with `--mem-init` for `top` with the `full_core` program, then checks that the memories were loaded |
+| `riscv-tests` | `run_riscv_tests.sh` in both hazard modes |
 | `digitaljs-sim` | `run_digitaljs.sh`: simulates the DigitalJS circuit of the core with three programs |
 | `vivado-sim` | `vivado_project.tcl` for the first board, then an XSim simulation that must print `TEST PASSED` |
 | `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
