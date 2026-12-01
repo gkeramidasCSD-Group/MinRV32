@@ -110,7 +110,6 @@ begin
       opD          => op_d,
       funct3D      => funct3_d,
       funct7b5D    => funct7b5_d,
-      StallD       => haz_stall_id,
       ZeroE        => branch_taken_ex,
       FlushE       => haz_flush_ex,
       ImmSrcD      => ctrl_imm_src_id,

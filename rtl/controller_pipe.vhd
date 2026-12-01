@@ -19,8 +19,8 @@ use work.core_pkg.all;
 -- Entity: controller_pipe
 -- Pipelined control unit. Instantiates maindec and aludec in the Decode stage,
 -- then pipelines all control signals through D->E, E->M, and M->W registers.
--- Reset and FlushE insert safe control bubbles; StallD holds the D->E register
--- to support load-use hazard stalls.
+-- Reset and FlushE insert safe control bubbles. The D->E register needs no stall
+-- input: a stall keeps the instruction in D and sends a bubble to E (FlushE).
 -- ============================================================================
 entity controller_pipe is
   port (
@@ -30,7 +30,6 @@ entity controller_pipe is
     opD           : in  std_logic_vector(6 downto 0);
     funct3D       : in  std_logic_vector(2 downto 0);
     funct7b5D     : in  std_logic;
-    StallD        : in  std_logic;
     -- Execute stage feedback.
     ZeroE         : in  std_logic;
     FlushE        : in  std_logic;
@@ -131,8 +130,7 @@ begin
       alu_control => aludec_alu_control_id
     );
 
-  -- Purpose: D->E control pipeline register. Reset/FlushE inserts a bubble, and
-  -- StallD holds the previous control word.
+  -- Purpose: D->E control pipeline register. Reset/FlushE inserts a bubble.
   p_ctrl_d_to_e_reg : process(clk)
   begin
     if rising_edge(clk) then
@@ -150,7 +148,7 @@ begin
         maindec_branch_op_ex    <= BR_NONE;
         maindec_mem_size_ex     <= MEM_WORD;
         maindec_mem_unsigned_ex <= '0';
-      elsif StallD = '0' then
+      else
         maindec_reg_write_ex    <= maindec_reg_write_id;
         maindec_result_src_ex   <= maindec_result_src_id;
         maindec_mem_write_ex    <= maindec_mem_write_id;

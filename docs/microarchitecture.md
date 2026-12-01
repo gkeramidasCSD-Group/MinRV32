@@ -80,7 +80,7 @@ The blocks below map directly to RTL entities and stage registers:
 - E-stage controls (`ALUControlE`, `SrcASelE`, `ALUSrcBE`, `BranchOpE`, `JumpE/JalrE`, `PCSrcE`).
 - M/W stage controls for memory access and write-back (`MemWriteM`, `MemReadM`, `MemSizeM`, `MemUnsignedM`, `RegWriteM`, `RegWriteW`, `ResultSrcW`, `MemSizeW`, `MemUnsignedW`).
 
-`StallD` freezes the D->E control register and `FlushE` inserts a bubble on hazards or taken branches.
+`FlushE` inserts a bubble in the D->E control register on data stalls and taken branches.
 
 ### `datapath_pipe`
 `datapath_pipe.vhd` is a **structural** architecture that instantiates five stage wrappers and wires the inter-stage signals between them. It contains no processes or inline logic; every functional element lives inside a named sub-entity, producing a clear per-stage hierarchy in Vivado's elaborated design:
@@ -174,27 +174,31 @@ FlushE = stallD_i or PCSrcE
 
 - **`StallF` / `StallD`** freeze the PC and the F/D register so the dependent
   instruction stays in D until the hazard clears.
-- **`FlushD = PCSrcE`** kills the instruction in D when a branch/jump resolves
-  taken in E: that instruction was fetched speculatively from the fall-through
-  path and must become a bubble.
-- **`FlushE`** inserts a bubble into E for *either* reason: (1) a data stall has
-  frozen D, so the instruction already in E must not be re-executed; or (2) a
-  taken branch, whose wrong-path successor in E must be squashed.
-- **`and not PCSrcE` on the stalls.** When a taken branch coincides with a data
-  stall, the PC must still redirect to the target. `StallF` is the *only* gate
-  on the PC update (there is no flush on the PC), so without this term the PC
-  would freeze and the core would re-fetch the wrong-path instruction forever
-  -- hence the guard is **required on `StallF`**. On `StallD` it is
-  **redundant**: `FlushD=PCSrcE` already clears the F/D register, and `pipe_reg`
-  prioritises flush over stall (`rst/flush > stall > load`), so the F/D register
-  becomes a bubble regardless of `StallD`. It is kept on `StallD` only for
-  symmetry. Note also that in forwarding mode `stallD_i` (load in E) and
-  `PCSrcE` (taken branch/jump in E) are mutually exclusive -- the same E-stage
-  instruction cannot be both -- so the guard only ever *fires* in stall-only
-  mode, where a `JAL`/`JALR` both writes `rd` and sets `PCSrcE`.
+- **Taken branch or jump.** When it resolves in E, the two younger instructions,
+  in D and in F, were fetched speculatively from the fall-through path. At the
+  next clock edge they would enter E and D, so those two stages receive bubbles:
+  **`FlushE`** kills the instruction that is in D, and **`FlushD`** the one that
+  is in F.
+- **`FlushE` on a data stall.** The instruction in D must wait. Without the
+  bubble it would enter E now, with an operand that is not ready, and once more
+  when the stall ends. The instruction that is in E is not affected; it moves on
+  to M.
+- **`and not PCSrcE` on the stalls.** When a redirect coincides with a data
+  stall, the redirect must win. Both guards are **required**:
+  - on `StallF`, because it is the only gate on the PC update. Without the guard
+    the PC would keep its value and the jump would be lost;
+  - on `StallD`, because `FlushD` clears only `PCD`/`PCPlus4D`. The instruction
+    word itself is in the IMEM output register, and the signals that replace or
+    mask it (`imem_en`, `flush_d_hold`) act only when `StallD='0'`. Without the
+    guard the wrong-path instruction would stay in D and execute.
+
+  In forwarding mode `stallD_i` (load in E) and `PCSrcE` (taken branch/jump in E)
+  are mutually exclusive -- the same E-stage instruction cannot be both -- so the
+  guards only ever act in stall-only mode, where a `JAL`/`JALR` both writes `rd`
+  and sets `PCSrcE`.
 
 ### Memory helpers (`mem_access_unit`, `load_extend_unit`)
-`mem_access_unit.vhd` computes byte strobes and aligned store data for SB/SH/SW, and returns a raw load word for later extension. `load_extend_unit.vhd` applies byte/half/word sign/zero extension in the writeback stage using `MemSizeW/MemUnsignedW`.
+`mem_access_unit.vhd` computes byte strobes and aligned store data for SB/SH/SW. `load_extend_unit.vhd` applies byte/half/word sign/zero extension in the writeback stage using `MemSizeW/MemUnsignedW`.
 
 ### `regfile`
 `regfile.vhd` is a 2R/1W register file with rising-edge writeback and a combinational write-forwarding (bypass) mux at each read port. This resolves same-cycle W->D read-after-write without requiring a falling-edge write, keeping all sequential logic on a single clock edge for BRAM inference and timing closure (see [Textbook differences](textbook_differences.md) for rationale).

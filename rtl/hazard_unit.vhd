@@ -213,32 +213,35 @@ begin
   -- same instruction remains in D until the data hazard clears.
   --
   -- Interaction with taken branches:
-  -- Issue: if a taken branch (PCSrcE='1') coincides with a data stall,
-  -- blindly asserting Stall would freeze F/D on the *wrong-path*
-  -- instruction. The branch wants to redirect F to the target, but the
-  -- stall prevents F from updating -- the pipe would loop forever on the
-  -- stale instruction.
-  -- Solution: the "and not PCSrcE" term releases the stall whenever a
-  -- branch redirects the PC, allowing F to fetch the correct target.
+  -- Issue: in stall-only mode a JAL/JALR in E can cause both a data stall (it
+  -- writes a register that the wrong-path instruction in D reads) and a
+  -- redirect (PCSrcE='1') in the same cycle. The redirect must win.
+  -- Solution: the "and not PCSrcE" term releases both stalls.
+  --   * StallF: without it the PC would keep its value and the jump would be
+  --     lost.
+  --   * StallD: without it the wrong-path instruction would stay in D. FlushD
+  --     clears the PC registers of D, but not the instruction itself: that is
+  --     held by the IMEM output register, which is only replaced or masked
+  --     (imem_en, flush_d_hold) when StallD='0'.
   StallF <= stallD_i and not PCSrcE;
   StallD <= stallD_i and not PCSrcE;
 
-  -- FlushD: when a branch/jump resolves as taken in E, the instruction
-  -- currently sitting in D was fetched speculatively from the fall-through
-  -- path. It must be killed (replaced with a bubble / NOP) so it does not
-  -- execute and corrupt architectural state.
-  -- When PCSrcE='1', FlushD is already '1', which means the F/D register
-  -- will be cleared regardless of StallD. The 'and not PCSrcE' on StallD is
-  -- therefore not strictly required for correctness -- flush wins over stall,
-  -- so even if StallD were asserted simultaneously with FlushD, the register
-  -- would still be flushed to a bubble.
+  -- When a branch/jump resolves as taken in E, the two younger instructions were
+  -- fetched from the fall-through path and must not execute. One is in D and the
+  -- other in F. At the next clock edge they would enter E and D, so the
+  -- registers of those two stages are cleared instead.
+
+  -- FlushD: kills the wrong-path instruction that is in F now. D receives a
+  -- bubble instead of it.
   FlushD <= PCSrcE;
 
-  -- FlushE: insert a bubble into E in two independent situations:
-  --   1. Data stall -- D is frozen so the instruction already in E must not
-  --      be executed a second time; a NOP replaces it.
-  --   2. Taken branch -- the instruction that entered E from the wrong
-  --      path must be squashed to prevent incorrect side effects.
+  -- FlushE: E receives a bubble instead of the instruction that is in D, in two
+  -- independent situations:
+  --   1. Data stall -- the instruction in D must wait. Without the bubble it
+  --      would enter E now, with an operand that is not ready, and once more
+  --      when the stall ends. The instruction that is in E now is not affected:
+  --      it moves on to M.
+  --   2. Taken branch -- the instruction in D is on the wrong path.
   FlushE <= stallD_i or PCSrcE;
 
 end architecture rtl;

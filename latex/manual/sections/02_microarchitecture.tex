@@ -211,21 +211,22 @@ FlushE = stallD_i or PCSrcE
 \begin{itemize}[leftmargin=*]
   \item \texttt{StallF}/\texttt{StallD} freeze the PC and the F/D register so the
   dependent instruction stays in D until the hazard clears.
-  \item \texttt{FlushD=PCSrcE} kills the speculatively fetched instruction in D
-  when a branch or jump resolves taken in E.
-  \item \texttt{FlushE} bubbles E for either reason: a data stall has frozen D
-  (the instruction in E must not re-execute), or a taken branch must squash its
-  wrong-path successor in E.
-  \item \textbf{The \texttt{and not PCSrcE} guard.} When a taken branch coincides
-  with a data stall the PC must still redirect. \texttt{StallF} is the only gate
-  on the PC update -- there is no flush on the PC -- so the guard is
-  \emph{required} on \texttt{StallF}; without it the PC freezes and the core
-  re-fetches the wrong-path instruction indefinitely. On \texttt{StallD} the
-  guard is \emph{redundant}: \texttt{FlushD=PCSrcE} already clears the F/D
-  register, and \texttt{pipe\_reg} prioritises flush over stall
-  (\texttt{rst/flush > stall > load}), so the register bubbles regardless of
-  \texttt{StallD}; it is kept only for symmetry. In forwarding mode
+  \item \textbf{Taken branch or jump.} When it resolves in E, the two younger
+  instructions, in D and in F, are on the wrong path. At the next clock edge
+  they would enter E and D, so those stages receive bubbles: \texttt{FlushE}
+  kills the instruction that is in D, and \texttt{FlushD} the one that is in F.
+  \item \textbf{\texttt{FlushE} on a data stall.} The instruction in D must wait.
+  Without the bubble it would enter E now, with an operand that is not ready,
+  and once more when the stall ends. The instruction that is in E moves on to M.
+  \item \textbf{The \texttt{and not PCSrcE} guard.} When a redirect coincides with
+  a data stall, the redirect must win. The guard is required on both signals.
+  \texttt{StallF} is the only gate on the PC update, so without the guard the
+  jump would be lost. On \texttt{StallD}, \texttt{FlushD} clears only
+  \texttt{PCD}/\texttt{PCPlus4D}; the instruction word is in the IMEM output
+  register, and the signals that replace or mask it (\texttt{imem\_en},
+  \texttt{flush\_d\_hold}) act only when \texttt{StallD=0}, so without the guard
+  the wrong-path instruction would execute. In forwarding mode
   \texttt{stallD\_i} (a load in E) and \texttt{PCSrcE} (a taken branch/jump in E)
-  are mutually exclusive, so the guard only ever fires in stall-only mode, where
+  are mutually exclusive, so the guards only ever act in stall-only mode, where
   a \texttt{JAL}/\texttt{JALR} both writes \texttt{rd} and sets \texttt{PCSrcE}.
 \end{itemize}
