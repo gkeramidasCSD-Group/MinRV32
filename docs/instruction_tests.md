@@ -235,7 +235,7 @@ Writing to the signature window is not affected: `sig[i] = value` stores to the 
 
 **How to spot the problem.** If `--check` (or `run_test.sh`) reports a word that differs by exactly `0x8000_0000`, a code address has leaked into the signature.
 
-Moving the core's code to `0x8000_0000` would remove this difference; see [Future work: one memory map for the core and Spike](memory_map.md#future-work-one-memory-map-for-the-core-and-spike).
+Moving the core's code to `0x8000_0000` would remove this difference, but gains little else; see [Design note: one memory map for the core and Spike?](memory_map.md#design-note-one-memory-map-for-the-core-and-spike).
 
 ### Golden signatures with Spike: other differences
 

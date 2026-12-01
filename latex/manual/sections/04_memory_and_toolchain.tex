@@ -95,36 +95,25 @@ and emits warnings if either exceeds the configured IMEM/DMEM capacity. If you
 change the VHDL memory sizes, set \texttt{IMEM\_BYTES} and \texttt{DMEM\_BYTES}
 in the environment so the warnings match your configuration.
 
-\subsection{Future work: one memory map for the core and Spike}
+\subsection{Design note: one memory map for the core and Spike?}
 \label{sec:future-memmap}
-The two linker scripts exist only because the core's IMEM sits at
-\texttt{0x0}, where Spike has its debug module. Spike does not accept memory
-there. Its other devices (boot ROM at \texttt{0x1000}, CLINT at
-\texttt{0x0200\_0000}, PLIC at \texttt{0x0C00\_0000}, UART at
-\texttt{0x1000\_0000}) do not overlap DMEM at \texttt{0x2000\_0000}. If IMEM
-and the reset PC move to \texttt{0x8000\_0000} (the RAM base also used by
-riscv-tests, riscv-arch-test, QEMU \texttt{virt}, and Sail), one linker script
-serves both. DMEM, the stack, and the signature window do not change. The
-current layout does not affect the golden signatures as long as tests follow
-the code-address rule (Section~\ref{sec:spike-addr}), so this change is not
-needed now. Required changes:
-\begin{enumerate}[leftmargin=*]
-  \item \textbf{Reset PC.} Add a reset-value generic to \texttt{pipe\_reg}
-  (default zero) and a \texttt{RESET\_PC} generic (default
-  \texttt{x"80000000"}) passed down to \texttt{pc\_reg} in
-  \texttt{fetch\_stage}.
-  \item \textbf{Load-path decode.} \texttt{top.vhd} and
-  \texttt{sim/top\_trace.vhd} send a load to IMEM port~B when
-  \texttt{addr < DMEM\_BASE\_ADDR}; test address bit~31 instead (set for
-  IMEM, clear for DMEM), which also needs less logic.
-  \item \textbf{Memories.} No change: \texttt{imem\_dp} and \texttt{dmem} index
-  only the low address bits.
-  \item \textbf{Linker script.} Set \texttt{IMEM ORIGIN = 0x80000000} in
-  \texttt{link.ld}. Delete \texttt{link\_spike.ld} and the
-  \texttt{LINKER\_SCRIPT} override in \texttt{gen\_golden.sh}.
-  \item \textbf{Documentation.} Update the address tables, remove the
-  code-address rule, and update examples that show PC values.
-\end{enumerate}
-Raw code addresses would then give the same signature on both, and the existing
-\texttt{.sig} files stay valid. The PC would no longer reset to zero. The
-differences in Section~\ref{sec:spike-other} remain.
+The two linker scripts differ only in the origin of IMEM, because Spike has its
+debug module at \texttt{0x0}. Its other devices (boot ROM at \texttt{0x1000},
+CLINT at \texttt{0x0200\_0000}, PLIC at \texttt{0x0C00\_0000}, UART at
+\texttt{0x1000\_0000}) do not overlap DMEM at \texttt{0x2000\_0000}. If IMEM and
+the reset PC move to \texttt{0x8000\_0000}, one linker script serves both. This
+was tried on a copy of the core. The move is not made, because it gains little:
+\begin{itemize}[leftmargin=*]
+  \item All tests pass with unchanged \texttt{.sig} files, and raw code addresses
+  in a signature match Spike, so the code-address rule
+  (Section~\ref{sec:spike-addr}) is no longer needed.
+  \item The other differences in Section~\ref{sec:spike-other} remain.
+  \item The official riscv-tests give the same result with both maps. They need
+  their own environment in any case, because the standard one uses CSRs.
+  \item The PC no longer starts at zero, and the addresses in all tables, traces,
+  and waveforms change.
+\end{itemize}
+The required changes are: a \texttt{RESET\_PC} value for the PC register in
+\texttt{fetch\_stage}; a test of address bit~31 in the load-path decode of
+\texttt{top.vhd}; \texttt{IMEM ORIGIN = 0x80000000} in \texttt{link.ld} (and no
+\texttt{link\_spike.ld}); and the documentation.

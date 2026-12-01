@@ -103,33 +103,27 @@ Because only code moves, a signature word differs between Spike and the core onl
 
 Without `link.ld`, GCC would emit host-default addresses (often `0x8000_0000` for upstream RISC-V linker scripts), and the generated binaries would not match the instruction/data memories baked into the RTL. Keeping the custom script in-tree ensures every test, firmware image, or experiment lines up with the actual hardware implementation.
 
-## Future work: one memory map for the core and Spike
+## Design note: one memory map for the core and Spike?
 
-The two linker scripts exist only because the core's IMEM sits at `0x0`, where Spike has its debug module. Spike does not accept memory there (`spike -m0x0:0x2000,...` exits with `devices at [0, 1000) and [0, 2000) overlap`). Spike's other devices are the boot ROM (`0x1000`), CLINT (`0x0200_0000`), PLIC (`0x0C00_0000`) and UART (`0x1000_0000`); DMEM at `0x2000_0000` overlaps none of them.
+The two linker scripts differ only in the origin of IMEM, because Spike has its debug module at `0x0` and does not accept memory there (`spike -m0x0:0x2000,...` exits with `devices at [0, 1000) and [0, 2000) overlap`). Spike's other devices are the boot ROM (`0x1000`), CLINT (`0x0200_0000`), PLIC (`0x0C00_0000`) and UART (`0x1000_0000`); DMEM at `0x2000_0000` overlaps none of them. With IMEM at `0x8000_0000`, the core and Spike could use one linker script. This was tried on a copy of the core. **The move is not made, because it gains little.**
 
-If the core's IMEM is moved to `0x8000_0000`, both the core and Spike can use one linker script. `0x8000_0000` is also the RAM base used by riscv-tests, riscv-arch-test, QEMU `virt` and Sail. The current layout does not affect the golden signatures as long as tests follow the [code-address rule](instruction_tests.md#golden-signatures-with-spike-code-address-differences), so this change is not needed now.
+| Question | Result with IMEM at `0x8000_0000` |
+| --- | --- |
+| Existing tests and `.sig` files | All pass, unchanged. |
+| Raw code addresses in a signature (`la`, `auipc`, link registers, function pointers) | Match Spike. Today a test must store offsets instead (the [code-address rule](instruction_tests.md#golden-signatures-with-spike-code-address-differences)). |
+| Other differences from Spike (traps, misaligned accesses, start values of registers) | Not affected. |
+| Official [riscv-tests](riscv_tests.md) | Same result (40 of 42) with both maps. They need their own environment in any case, because the standard one uses CSRs and traps. |
+| DigitalJS | Works: the simulated circuit gives the right signatures (checked with `run_digitaljs.sh`, with the PC register of step 1 below and with the alternative). |
+| Teaching | The PC no longer starts at zero, and all addresses in traces and waveforms become longer. |
+| Documentation | All address tables, traces, waveform and ILA descriptions change. |
 
-Proposed memory map:
+If it is needed one day, for example to run programs that are linked for `0x8000_0000` without relinking them, these are the changes:
 
-| Region | Now | Proposed |
-| --- | --- | --- |
-| IMEM (`.init`, `.text`, `.rodata`), reset PC | `0x0000_0000` | `0x8000_0000` |
-| DMEM, stack top, signature window | `0x2000_0000` / `0x2000_2000` / `0x2000_0100` | unchanged |
-
-Required changes:
-
-1. **Reset PC.** The PC register (`pc_reg` in `rtl/fetch_stage.vhd`) is a `pipe_reg` that resets to all zeros. Add a reset-value generic to `pipe_reg` (default zero, so the other pipeline registers do not change), plus a `RESET_PC` generic (default `x"80000000"`) passed down from `top`/`riscvpipe` to `fetch_stage`.
-2. **Load-path decode.** `rtl/top.vhd` sends a load to IMEM port B when `addr < DMEM_BASE_ADDR`. With IMEM above DMEM this test is wrong. Use `addr(31) = '1'` instead (IMEM at `0x8000_0000`, DMEM at `0x2000_0000`); it also needs less logic than the 32-bit compare.
-3. **Memories.** No change: `imem_dp` and `dmem` index only the low address bits, so `0x8000_0000` maps to word 0.
-4. **Linker script.** In `link.ld`, set `IMEM ORIGIN = 0x80000000`. Delete `link_spike.ld` and the `LINKER_SCRIPT=` override in `scripts/gen_golden.sh` (`build_prog.sh` can keep the variable as a general option).
-5. **Documentation.** Update the address tables (this file, `docs/instruction_tests.md`, the LaTeX manual), remove the code-address differences section, and update examples that show PC values (trace excerpts, DigitalJS and ILA descriptions).
-
-Results:
-
-- Raw code and `.rodata` addresses (function pointers, `la`, `auipc`, link registers) give the same signature on both; the code-address rule is no longer needed.
-- Existing `.sig` files stay valid, because no current test stores a raw code address.
-- The PC no longer resets to zero, which the docs present as a simplification for teaching.
-- Two differences remain: the registers the boot ROM sets and the cases where Spike traps (see [other differences](instruction_tests.md#golden-signatures-with-spike-other-differences)).
+1. **Reset PC.** Add a `RESET_PC` generic to `fetch_stage` and write the PC register there as a clocked process that loads `RESET_PC` on reset. Adding a reset-value generic to `pipe_reg` instead would also work, but it creates a second 32-bit version of that entity, which then appears as `pipe_reg_32_v2` in the schematics and in DigitalJS.
+2. **Load-path decode.** `rtl/top.vhd` sends a load to IMEM port B when `addr < DMEM_BASE_ADDR`. With IMEM above DMEM this test is wrong. Use `addr(31) = '1'` instead.
+3. **Memories.** No change: the memories index only the low address bits, so `0x8000_0000` maps to word 0.
+4. **Linker script.** In `link.ld`, set `IMEM ORIGIN = 0x80000000`. Delete `link_spike.ld` and the `LINKER_SCRIPT=` override in `scripts/gen_golden.sh`.
+5. **Documentation.** Update the addresses, and remove the code-address rule.
 
 ---
 

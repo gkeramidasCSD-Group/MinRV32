@@ -45,7 +45,7 @@ writes.
 | 1 | `./scripts/build_prog.sh tests/isa/full_core.c full_core` | A `Sizes:` block, and no line that starts with `error:` |
 | 2 | `./scripts/run_unit_tests.sh` | `Results: 6 passed, 0 failed out of 6 testbenches.` |
 | 3 | `./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` |
-| 4 | `./scripts/run_test.sh full_core` | `TEST PASSED` and `simulation stopped @28215ns with status 0` |
+| 4 | `./scripts/run_test.sh full_core` | `TEST PASSED` and `simulation stopped @28235ns with status 0` |
 | 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `ASM=`, `FETCH:`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |
 | 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` (the core uses stalls instead of forwarding) |
 | 7 | `./scripts/check_goldens.sh` | `Results: 12 match, 0 differ out of 12 golden files.` |
@@ -58,7 +58,7 @@ writes.
 
 Notes:
 
-- Step 4 runs one C test on its own, to show its pass time: 28215 ns. Part 2,
+- Step 4 runs one C test on its own, to show its pass time: 28235 ns. Part 2,
   step 6 expects the same time in Vivado. The pass time and the word count in
   step 10 depend on the code that the RISC-V GCC produces. The numbers on this
   page come from the Ubuntu 24.04 package (`gcc-riscv64-unknown-elf`
@@ -136,7 +136,7 @@ see:
 | 245 ns | `20000110` | `00000000` |
 | 265 ns | `20000114` | `FFFFFF85` |
 
-The simulation stops at 275 ns, when the testbench reports `TEST PASSED`.
+The simulation stops at 295 ns, when the testbench reports `TEST PASSED`.
 
 ### 3. Schematics
 
@@ -190,7 +190,7 @@ launch_simulation
 ```
 
 The simulation runs until the testbench stops it. The Tcl Console must show
-`Note: TEST PASSED` at 28215 ns, the same time as Part 1, step 4. In the
+`Note: TEST PASSED` at 28235 ns, the same time as Part 1, step 4. In the
 waveform window, add the testbench signals `pc_dbg`, `mem_write`,
 `data_adr`, and `write_data` (from the `tb_minrv32` scope). The last ten
 stores must be the ten words of `tests/isa/full_core.sig`:

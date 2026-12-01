@@ -124,7 +124,7 @@ GUI):
   for `full_core`), `HALT_ON_PASS=true`.
 - Simulation run time `all` (property `xsim.simulate.runtime` of `sim_1`): the
   simulation runs until the testbench stops it. Vivado's default is 1000 ns,
-  which ends before `full_core` passes (at 28215 ns).
+  which ends before `full_core` passes (at 28235 ns).
 - Attaches the board XDC as a constraint.
 
 ### Changing the core clock
