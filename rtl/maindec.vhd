@@ -15,13 +15,15 @@ use work.core_pkg.all;
 -- ============================================================================
 -- Entity: maindec
 -- Textbook-style main decoder with RV32I extensions. Generates high-level
--- control signals plus ALUOp for aludec.
+-- control signals plus ALUOp for aludec. An instruction that the core does not
+-- support gets the default control word, which does nothing (a NOP).
 -- ============================================================================
 
 entity maindec is
   port (
     op           : in  std_logic_vector(6 downto 0);
     funct3       : in  std_logic_vector(2 downto 0);
+    funct7       : in  std_logic_vector(6 downto 0);
     result_src   : out ResultSrc_t;
     mem_write    : out std_logic;
     mem_read     : out std_logic;
@@ -40,10 +42,30 @@ entity maindec is
 end entity maindec;
 
 architecture rtl of maindec is
+  -- Function codes that RV32I defines for each instruction group.
+  signal load_ok   : boolean;
+  signal store_ok  : boolean;
+  signal opimm_ok  : boolean;
+  signal op_ok     : boolean;
 begin
+  -- Purpose: Function-code check (combinational). Without it, an instruction of
+  -- an extension that shares the opcode would run as something else: for
+  -- example, MUL has the opcode and funct3 of ADD and differs only in funct7.
+  load_ok  <= funct3 = "000" or funct3 = "001" or funct3 = "010" or
+              funct3 = "100" or funct3 = "101";
+  store_ok <= funct3 = "000" or funct3 = "001" or funct3 = "010";
+  -- Only the shifts have a funct7 field: 0100000 selects the arithmetic shift.
+  -- In the other OP-IMM instructions these bits belong to the immediate.
+  opimm_ok <= (funct3 /= "001" and funct3 /= "101") or
+              funct7 = "0000000" or
+              (funct3 = "101" and funct7 = "0100000");
+  -- 0100000 selects SUB and SRA.
+  op_ok    <= funct7 = "0000000" or
+              (funct7 = "0100000" and (funct3 = "000" or funct3 = "101"));
+
   -- Purpose: Main control decode (combinational). Generates high-level control
   -- signals, immediate format selection, and ALUOp for the ALU decoder.
-  p_maindec : process(op, funct3)
+  p_maindec : process(op, funct3, load_ok, store_ok, opimm_ok, op_ok)
   begin
     -- Defaults mirror the textbook "safe" control word.
     result_src   <= WB_ALU;
@@ -83,14 +105,16 @@ begin
         alu_src    <= '1';
         alu_op     <= "00";
       when "1100111" =>  -- JALR
-        reg_write  <= '1';
-        result_src <= WB_PC4;
-        jump       <= '1';
-        jalr       <= '1';
-        imm_src    <= IMM_I;
-        src_a_sel  <= OPA_RS1;
-        alu_src    <= '1';
-        alu_op     <= "00";
+        if funct3 = "000" then
+          reg_write  <= '1';
+          result_src <= WB_PC4;
+          jump       <= '1';
+          jalr       <= '1';
+          imm_src    <= IMM_I;
+          src_a_sel  <= OPA_RS1;
+          alu_src    <= '1';
+          alu_op     <= "00";
+        end if;
       when "1100011" =>  -- Branches
         branch  <= '1';
         imm_src <= IMM_B;
@@ -105,8 +129,10 @@ begin
           when others => branch_op <= BR_NONE;
         end case;
       when "0000011" =>  -- Loads
-        reg_write  <= '1';
-        mem_read   <= '1';
+        if load_ok then
+          reg_write  <= '1';
+          mem_read   <= '1';
+        end if;
         result_src <= WB_MEM;
         src_a_sel  <= OPA_RS1;
         alu_src    <= '1';
@@ -133,7 +159,9 @@ begin
             mem_unsigned <= '0';
         end case;
       when "0100011" =>  -- Stores
-        mem_write <= '1';
+        if store_ok then
+          mem_write <= '1';
+        end if;
         src_a_sel <= OPA_RS1;
         alu_src   <= '1';
         imm_src   <= IMM_S;
@@ -144,13 +172,17 @@ begin
           when others => mem_size <= MEM_WORD;
         end case;
       when "0010011" =>  -- OP-IMM
-        reg_write <= '1';
+        if opimm_ok then
+          reg_write <= '1';
+        end if;
         src_a_sel <= OPA_RS1;
         alu_src   <= '1';
         imm_src   <= IMM_I;
         alu_op    <= "10";
       when "0110011" =>  -- OP
-        reg_write <= '1';
+        if op_ok then
+          reg_write <= '1';
+        end if;
         src_a_sel <= OPA_RS1;
         alu_src   <= '0';
         alu_op    <= "10";

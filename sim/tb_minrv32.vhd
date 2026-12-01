@@ -261,6 +261,33 @@ architecture sim of tb_minrv32 is
     return imm;
   end function;
 
+  -- True for the instructions that the core implements, and for FENCE: on a
+  -- single in-order core with one memory port, doing nothing is correct for it.
+  function is_supported(instr : word_t) return boolean is
+    variable funct3 : std_logic_vector(2 downto 0);
+    variable funct7 : std_logic_vector(6 downto 0);
+  begin
+    if not addr_valid(instr) then
+      return false;
+    end if;
+    funct3 := instr(14 downto 12);
+    funct7 := instr(31 downto 25);
+    case instr(6 downto 0) is
+      when "0110111" | "0010111" | "1101111" => return true;
+      when "1100111" | "0001111" => return funct3 = "000";
+      when "1100011" => return funct3 /= "010" and funct3 /= "011";
+      when "0000011" => return funct3 /= "011" and funct3 /= "110" and funct3 /= "111";
+      when "0100011" => return unsigned(funct3) <= 2;
+      when "0010011" =>
+        return (funct3 /= "001" and funct3 /= "101") or funct7 = "0000000"
+               or (funct3 = "101" and funct7 = "0100000");
+      when "0110011" =>
+        return funct7 = "0000000"
+               or (funct7 = "0100000" and (funct3 = "000" or funct3 = "101"));
+      when others => return false;
+    end case;
+  end function;
+
   -- Append "xN" (e.g. "x0", "x31") to a text line for register names.
   procedure write_reg(l : inout line; regnum : integer) is
   begin
@@ -615,6 +642,19 @@ begin
             end if;
           end if;
         end if;
+      end if;
+    end if;
+  end process;
+
+  -- Unsupported-instruction monitor: the core executes such an instruction as a
+  -- NOP, which is easy to miss. Only instructions that reach Execute are
+  -- reported, so that data or code on a wrong path does not count.
+  unsupported_monitor : process(clk)
+  begin
+    if rising_edge(clk) and rst = '0' then
+      if instr_e_dbg /= x"00000000" and not is_supported(instr_e_dbg) then
+        report "Unsupported instruction executed as a NOP: " & to_hstring(instr_e_dbg)
+          severity warning;
       end if;
     end if;
   end process;

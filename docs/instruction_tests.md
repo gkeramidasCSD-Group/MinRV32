@@ -145,6 +145,7 @@ Current unit testbenches:
 
 - `sim/unit/tb_alu.vhd`
 - `sim/unit/tb_dmem.vhd`
+- `sim/unit/tb_maindec.vhd`
 - `sim/unit/tb_regfile.vhd`
 - `sim/unit/tb_mem_access_unit.vhd`
 - `sim/unit/tb_hazard_unit.vhd`
@@ -253,7 +254,7 @@ A test that reads `t0` or `a1` before writing it gets different values. Write ev
 | --- | --- | --- |
 | Misaligned `lh`/`lhu`/`lw`/`sh`/`sw` | Ignores the low address bits: a word access uses the aligned word, a halfword access uses address bit 1. Example: `lw` from `0x2000_0109` reads the word at `0x2000_0108`. | Misaligned-access exception |
 | Access outside the memory windows (IMEM 8 KiB at `0x8000_0000` on Spike, DMEM 8 KiB at `0x2000_0000`) | Loads wrap the address into the 8 KiB array: `0x2000_2000` reads `0x2000_0000`, and loads below `0x2000_0000` read IMEM. Stores outside DMEM are ignored (the testbench stops with an error). | Access-fault exception |
-| `ecall`, `ebreak`, other undecoded instructions | No-op | Exception (environment call, breakpoint or illegal instruction) |
+| `ecall`, `ebreak`, other unsupported instructions (for example `mul`) | No-op; the testbench prints a warning | Exception (environment call, breakpoint or illegal instruction) |
 
 CSR instructions (`csrr`, `rdcycle`, ...) do not assemble with `-march=rv32i`, so they cannot reach either simulator.
 

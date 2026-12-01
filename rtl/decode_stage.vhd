@@ -45,7 +45,7 @@ entity decode_stage is
     -- Instruction decode outputs (to controller).
     op_d        : out std_logic_vector(6 downto 0);
     funct3_d    : out std_logic_vector(2 downto 0);
-    funct7b5_d  : out std_logic;
+    funct7_d    : out std_logic_vector(6 downto 0);
     -- Register addresses (to hazard unit & next stage).
     rs1_d       : out std_logic_vector(4 downto 0);
     rs2_d       : out std_logic_vector(4 downto 0);
@@ -111,7 +111,7 @@ begin
   -- Instruction field extraction.
   op_d       <= imem_instr_id(6 downto 0);
   funct3_d   <= imem_instr_id(14 downto 12);
-  funct7b5_d <= imem_instr_id(30);
+  funct7_d   <= imem_instr_id(31 downto 25);
   rs1_d      <= imem_instr_id(19 downto 15);
   rs2_d      <= imem_instr_id(24 downto 20);
   rd_d       <= imem_instr_id(11 downto 7);

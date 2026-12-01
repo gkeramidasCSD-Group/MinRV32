@@ -39,6 +39,8 @@ blocks:
 - `unit/tb_alu.vhd` - ALU opcode coverage.
 - `unit/tb_dmem.vhd` - byte lanes, read enable, and stores outside the memory.
 - `unit/tb_hazard_unit.vhd` - forwarding and stall/flush behavior.
+- `unit/tb_maindec.vhd` - all 131072 combinations of opcode, funct3 and funct7,
+  including the unsupported ones.
 - `unit/tb_mem_access_unit.vhd` - byte strobes and store alignment.
 - `unit/tb_regfile.vhd` - x0 behavior and same-cycle bypass.
 

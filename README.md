@@ -108,7 +108,10 @@ The core targets a small "GCC-friendly" RV32I subset that can run useful freesta
 - Loads/stores: `LB/LBU/LH/LHU/LW`, `SB/SH/SW`
 - Integer ALU: OP-IMM + OP (`ADD/SUB/AND/OR/XOR/SLT/SLTU/SLL/SRL/SRA`, plus immediate forms)
 
-Omitted (by design): `FENCE*`, CSR/system instructions, `ECALL/EBREAK`.
+Omitted (by design): `FENCE*`, CSR/system instructions, `ECALL/EBREAK`. The core
+has no exceptions: an instruction that it does not support, including those of
+other extensions such as `MUL`, does nothing (NOP). The testbench prints a
+warning when that happens.
 
 ## Reference textbook
 

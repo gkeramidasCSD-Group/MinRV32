@@ -29,7 +29,7 @@ entity controller_pipe is
     -- Decode stage inputs.
     opD           : in  std_logic_vector(6 downto 0);
     funct3D       : in  std_logic_vector(2 downto 0);
-    funct7b5D     : in  std_logic;
+    funct7D       : in  std_logic_vector(6 downto 0);
     -- Execute stage feedback.
     ZeroE         : in  std_logic;
     FlushE        : in  std_logic;
@@ -105,6 +105,7 @@ begin
     port map (
       op           => opD,
       funct3       => funct3D,
+      funct7       => funct7D,
       result_src   => maindec_result_src_id,
       mem_write    => maindec_mem_write_id,
       mem_read     => maindec_mem_read_id,
@@ -125,7 +126,7 @@ begin
     port map (
       opb5        => opD(5),
       funct3      => funct3D,
-      funct7b5    => funct7b5D,
+      funct7b5    => funct7D(5),
       alu_op      => maindec_alu_op_id,
       alu_control => aludec_alu_control_id
     );
