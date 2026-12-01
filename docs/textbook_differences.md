@@ -57,15 +57,18 @@ pipelined reference design.
 - **Hazard unit design choices.** The forwarding and stall logic tracks the
   textbook structure but adds guards needed for this RTL's timing:
   - **M-stage forwarding excludes loads.** Loads only have valid data in W, so
-    `MemReadM='1'` disables M-stage forwarding to prevent using stale values.
+    `MemReadM='1'` disables M-stage forwarding, because `ALUResultM` of a load is the
+    memory address. The load-use stall already prevents this case; the guard makes
+    the condition correct on its own.
     W-stage forwarding is always safe because the final value is available.
   - **RAW stall checks are gated by RegWrite.** Some instruction encodings
     (stores/branches) carry a non-zero `Rd` field even though they do not write
     a register; `RegWriteE/M/W='1'` avoids false stalls on those cases.
-  - **Control-flow redirect overrides data stalls.** When `PCSrcE='1'` (taken
-    branch/jump), the pipeline must advance to the target even if a data stall
-    is asserted; otherwise the core can re-fetch the wrong-path instruction and
-    fail to make progress.
+  - **Control-flow redirect overrides data stalls.** In stall-only mode a
+    `JAL`/`JALR` in E can ask for a redirect and a data stall in the same cycle.
+    The redirect must win (`PCSrcE='1'` releases the stalls); otherwise the jump
+    would be lost and the wrong-path instruction would execute. See
+    [Microarchitecture](microarchitecture.md#stall-and-flush-outputs-both-modes).
 
 ## Memories and interfaces
 
@@ -104,11 +107,12 @@ pipelined reference design.
   The stage names (F/D/E/M/W) describe when values are valid and consumed, not
   when a BRAM address is presented.
 
-- **`flush_d_hold` replaces explicit NOP insertion.** The textbook resets
-  `InstrD` to a NOP inside the F-->D pipeline register process. Because the
-  BRAM output cannot be overridden synchronously, a one-bit `flush_d_hold`
-  register captures the flush request and a combinational mux inserts the NOP
-  one cycle later -- the same logical effect, implemented around the BRAM.
+- **`flush_d_hold` replaces the flush of `InstrD`.** The textbook clears the F->D
+  register when the instruction in F must be killed. Here the instruction word is
+  in the output register of the IMEM, which the memory template does not clear. A
+  one-bit register (`flush_d_hold`) remembers `FlushD` for one cycle, and in that
+  cycle a mux replaces the wrong-path instruction in D by a NOP. The effect and the
+  timing are the same as in the textbook.
 
 - **DMEM byte-write pattern.** Stores use direct byte-lane signal assignments
   (`if wstrb(i)='1' then mem(addr)(slice) <= data(slice)`) instead of a
@@ -175,12 +179,11 @@ pipelined reference design.
 
   **Why deviate?**
 
-  1. **BRAM inference.**  Xilinx and Intel FPGA Block RAM primitives only
-     support single-edge clocking. A `falling_edge(clk)` write prevents the
-     synthesis tool from mapping the register file into BRAM, forcing it into
-     distributed flip-flops (32 x 32 = 1024 FFs on Xilinx). Rising-edge
-     writes are compatible with the BRAM inference templates documented in
-     Vivado UG901.
+  1. **RAM inference.**  FPGA memory primitives write on one clock edge only.
+     With a rising-edge write and an asynchronous read, the register file maps
+     to distributed RAM (LUTs used as memory) instead of 31 x 32 = 992
+     flip-flops with two 32:1 multiplexers. It cannot map to Block RAM, because
+     the Decode stage reads it in the same cycle and Block RAM reads are clocked.
 
   2. **Timing closure.**  A falling-edge write path must settle within half a
      clock period. At higher target frequencies this half-cycle constraint can

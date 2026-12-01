@@ -63,7 +63,7 @@ architecture structural of riscvpipe is
   -- Instruction decode fields (decoded from the instruction word in D stage).
   signal op_d       : std_logic_vector(6 downto 0);
   signal funct3_d   : std_logic_vector(2 downto 0);
-  signal funct7b5_d : std_logic;
+  signal funct7_d   : std_logic_vector(6 downto 0);
   signal ctrl_imm_src_id      : ImmSrc_t;
   signal ctrl_alu_control_ex  : ALUControl_t;
   signal ctrl_src_a_sel_ex    : SrcASel_t;
@@ -109,8 +109,7 @@ begin
       rst          => rst,
       opD          => op_d,
       funct3D      => funct3_d,
-      funct7b5D    => funct7b5_d,
-      StallD       => haz_stall_id,
+      funct7D      => funct7_d,
       ZeroE        => branch_taken_ex,
       FlushE       => haz_flush_ex,
       ImmSrcD      => ctrl_imm_src_id,
@@ -169,7 +168,7 @@ begin
       dmem_read_en  => dp_dmem_read_en_mem,
       opD          => op_d,
       funct3D      => funct3_d,
-      funct7b5D    => funct7b5_d,
+      funct7D      => funct7_d,
       ZeroE        => branch_taken_ex,
       Rs1D         => rs1_d,
       Rs2D         => rs2_d,

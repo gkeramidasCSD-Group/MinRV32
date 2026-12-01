@@ -1,0 +1,124 @@
+$ ./scripts/run_test.sh --trace pipeline_demo
+[GCC] <repo_root>/tests/isa/pipeline_demo.S -> <repo_root>/build/pipeline_demo.elf
+[OBJCOPY] extracting .text/.rodata
+[OBJCOPY] extracting .data/.sdata
+[HEX] <repo_root>/build/pipeline_demo.text.bin -> <repo_root>/build/pipeline_demo.text.hex
+[HEX] <repo_root>/build/pipeline_demo.data.bin -> <repo_root>/build/pipeline_demo.data.hex
+
+Artifacts written to <repo_root>/build:
+  - pipeline_demo.elf       : full ELF
+  - pipeline_demo.text.hex  : load into instruction memory (text/rodata)
+  - pipeline_demo.data.hex  : load into data memory (.data, zero-extend for .bss)
+
+Sizes:
+  - text/rodata: 36 bytes (9 words)  [IMEM capacity: 8192 bytes]
+  - data image : 0 bytes (0 words, from the start of DMEM)  [DMEM capacity: 8192 bytes]
+
+
+CYCLE 0
+FETCH: PC=0x00000000
+DECODE [---]
+EXEC   [---]
+MEM    [---]
+WB     [---]
+
+CYCLE 1
+FETCH: PC=0x00000004
+DECODE [lui x5, 0x20000]: PC=0x00000000 INSTR=0x200002B7 ImmSrc=U
+EXEC   [---]
+MEM    [---]
+WB     [---]
+
+CYCLE 2
+FETCH: PC=0x00000008
+DECODE [addi x5, x5, 256]: PC=0x00000004 INSTR=0x10028293 ImmSrc=I
+EXEC   [lui x5, 0x20000]: PC=0x00000000 SrcA=zero ALUSrc=imm ALUControl=add
+MEM    [---]
+WB     [---]
+
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [lw x6, 0(x5)]: PC=0x00000008 INSTR=0x0002A303 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
+
+CYCLE 4
+FETCH: PC=0x00000010
+DECODE [addi x7, x6, 1]: PC=0x0000000C INSTR=0x00130393 ImmSrc=I
+EXEC   [lw x6, 0(x5)]: PC=0x00000008 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x5, x5, 256]
+WB     [lui x5, 0x20000]: RegWrite=yes ResultSrc=alu x5=0x20000000
+HAZARD EXEC   [lw x6, 0(x5)]: FwdA=M
+HAZARD DECODE [addi x7, x6, 1]: StallF StallD FlushE (wait for an operand; a bubble enters EXEC)
+
+CYCLE 5
+FETCH: PC=0x00000010
+DECODE [addi x7, x6, 1]: PC=0x0000000C INSTR=0x00130393 ImmSrc=I
+EXEC   [---]
+MEM    [lw x6, 0(x5)]: MemRead=yes MemSize=word Addr=0x20000100
+WB     [addi x5, x5, 256]: RegWrite=yes ResultSrc=alu x5=0x20000100
+
+CYCLE 6
+FETCH: PC=0x00000014
+DECODE [beq x0, x0, 12]: PC=0x00000010 INSTR=0x00000663 ImmSrc=B BranchOp=eq
+EXEC   [addi x7, x6, 1]: PC=0x0000000C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [---]
+WB     [lw x6, 0(x5)]: RegWrite=yes ResultSrc=mem x6=0x00000000
+HAZARD EXEC   [addi x7, x6, 1]: FwdA=W
+
+CYCLE 7
+FETCH: PC=0x00000018
+DECODE [addi x8, x0, 1]: PC=0x00000014 INSTR=0x00100413 ImmSrc=I
+EXEC   [beq x0, x0, 12]: PC=0x00000010 SrcA=rs1 ALUSrc=rs2 ALUControl=sub Zero=taken PCSrc=target
+MEM    [addi x7, x6, 1]
+WB     [---]
+HAZARD EXEC   [beq x0, x0, 12]: FlushD FlushE (taken; bubbles replace the instructions in DECODE and FETCH)
+
+CYCLE 8
+FETCH: PC=0x0000001C
+DECODE [---]
+EXEC   [---]
+MEM    [beq x0, x0, 12]
+WB     [addi x7, x6, 1]: RegWrite=yes ResultSrc=alu x7=0x00000001
+
+CYCLE 9
+FETCH: PC=0x00000020
+DECODE [sw x7, 0(x5)]: PC=0x0000001C INSTR=0x0072A023 ImmSrc=S
+EXEC   [---]
+MEM    [---]
+WB     [beq x0, x0, 12]
+
+CYCLE 10
+FETCH: PC=0x00000024
+DECODE [jal x0, 0]: PC=0x00000020 INSTR=0x0000006F ImmSrc=J Jump=jal
+EXEC   [sw x7, 0(x5)]: PC=0x0000001C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [---]
+WB     [---]
+
+TRACE: TotalCycles=11
+
+CYCLE 11
+FETCH: PC=0x00000028
+DECODE [---]
+EXEC   [jal x0, 0]: PC=0x00000020 SrcA=pc ALUSrc=imm ALUControl=add PCSrc=target
+MEM    [sw x7, 0(x5)]: MemWrite=yes MemSize=word Addr=0x20000100 WriteData=0x00000001
+WB     [---]
+HAZARD EXEC   [jal x0, 0]: FlushD FlushE (taken; bubbles replace the instructions in DECODE and FETCH)
+
+CYCLE 12
+FETCH: PC=0x00000020
+DECODE [---]
+EXEC   [---]
+MEM    [jal x0, 0]
+WB     [sw x7, 0(x5)]
+
+CYCLE 13
+FETCH: PC=0x00000024
+DECODE [jal x0, 0]: PC=0x00000020 INSTR=0x0000006F ImmSrc=J Jump=jal
+EXEC   [---]
+MEM    [---]
+WB     [jal x0, 0]: RegWrite=yes ResultSrc=pc+4 x0 (ignored)
+<repo_root>/sim/tb_minrv32.vhd:804:5:@195ns:(report note): TEST PASSED
+simulation stopped @195ns with status 0

@@ -22,15 +22,18 @@ set -euo pipefail
 #   isa          run_tests.sh (every test that has a .sig file)
 #   trace        run_test.sh --trace addi_only, then check the trace output
 #   stall        run_tests.sh with FORWARDING_ENABLE=false
+#   riscv-tests  run_riscv_tests.sh with forwarding and in stall-only mode
 #   golden       check_goldens.sh (Spike signatures against tests/isa/*.sig)
 #   schematic    gen_schematic.sh --all (SVG schematic of every RTL entity)
 #   digitaljs    gen_schematic.sh --digitaljs for alu, and for top with the
 #                full_core program loaded by --mem-init
+#   digitaljs-sim  run_digitaljs.sh (simulate the DigitalJS circuit of the core
+#                with three programs loaded, without a browser)
 #   vivado-sim   vivado_project.tcl for the first board, then an XSim
 #                simulation that must print "TEST PASSED"
 #   vivado-impl  for every board: vivado_project.tcl, synthesis, a check that
 #                MARK_DEBUG nets and block RAMs are present, implementation,
-#                bitstream, and a check that setup timing is met. It also
+#                bitstream, and a check that setup and hold timing are met. It also
 #                prints the core clock and an estimate of the highest core
 #                clock frequency that would still meet timing.
 #   latex        make -C latex pdf (builds the project manual)
@@ -90,7 +93,7 @@ Copies the repository into <out>/repo and runs every step of the flow there
 implementation, LaTeX manual, clean). Runs in the background by default.
 
 Steps: build unit waves isa trace stall golden schematic digitaljs
-       vivado-sim vivado-impl latex clean
+       digitaljs-sim riscv-tests vivado-sim vivado-impl latex clean
 
 Example:
   ./scripts/health_check.sh --xilinx-dir /tools/Xilinx \
@@ -104,7 +107,7 @@ die() {
 }
 
 ALL_STEPS=(build unit waves isa trace stall golden schematic digitaljs
-           vivado-sim vivado-impl latex clean)
+           digitaljs-sim riscv-tests vivado-sim vivado-impl latex clean)
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -304,10 +307,10 @@ missing_tools() {
   case "${step}" in
     build)                need=("${riscv[@]}") ;;
     unit)                 need=("${GHDL_BIN}") ;;
-    waves|isa|trace|stall) need=("${GHDL_BIN}" "${riscv[@]}") ;;
+    waves|isa|trace|stall|riscv-tests) need=("${GHDL_BIN}" "${riscv[@]}") ;;
     golden)               need=("${SPIKE_BIN}" "${riscv[@]}") ;;
     schematic)            need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node) ;;
-    digitaljs)            need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node npm
+    digitaljs|digitaljs-sim) need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node npm
                                 "${riscv[@]}") ;;
     vivado-sim|vivado-impl) need=("${riscv[@]}") ;;
     latex)                need=(latexmk make) ;;
@@ -317,9 +320,16 @@ missing_tools() {
   for t in "${need[@]}"; do
     command -v -- "${t}" >/dev/null 2>&1 || missing+=("${t}")
   done
-  if [[ "${step}" == digitaljs && ${#missing[@]} -eq 0 ]]; then
+  if [[ "${step}" == digitaljs* && ${#missing[@]} -eq 0 ]]; then
     NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('yosys2digitaljs/core')" \
       >/dev/null 2>&1 || missing+=("yosys2digitaljs (npm module)")
+  fi
+  if [[ "${step}" == riscv-tests && ! -d "${REPO}/third_party/riscv-tests/isa" ]]; then
+    missing+=("third_party/riscv-tests (git submodule update --init)")
+  fi
+  if [[ "${step}" == digitaljs-sim && ${#missing[@]} -eq 0 ]]; then
+    NODE_PATH="${DJS_NODE_PATH:-$(npm root -g 2>/dev/null)}" node -e "require('digitaljs')" \
+      >/dev/null 2>&1 || missing+=("digitaljs (npm module)")
   fi
   if [[ "${step}" == vivado-* ]] && ! vivado_available; then
     missing+=("vivado (use --xilinx-dir)")
@@ -439,6 +449,15 @@ step_digitaljs() {
   grep -q '\[INIT\] dmem' "${out}" || { echo "dmem was not loaded by --mem-init"; return 1; }
 }
 
+step_riscv_tests() {
+  ./scripts/run_riscv_tests.sh
+  FORWARDING_ENABLE=false ./scripts/run_riscv_tests.sh
+}
+
+step_digitaljs_sim() {
+  ./scripts/run_digitaljs.sh
+}
+
 step_vivado_sim() {
   local board=${BOARDS[0]}
   local proj="${REPO}/build/vivado/${VIVADO_TEST}"
@@ -499,6 +518,8 @@ set path [get_timing_paths -setup -max_paths 1]
 set wns  [get_property SLACK $path]
 set period [get_property PERIOD [get_property ENDPOINT_CLOCK $path]]
 puts "HEALTH: worst setup slack (WNS): $wns ns"
+set whs [get_property SLACK [get_timing_paths -hold -max_paths 1]]
+puts "HEALTH: worst hold slack (WHS): $whs ns"
 if {$wns ne "" && $period ne ""} {
   puts [format "HEALTH: clock of the worst path: %s, period %.3f ns (%.2f MHz)" \
           [get_property ENDPOINT_CLOCK $path] $period [expr {1000.0 / $period}]]
@@ -509,12 +530,15 @@ if {$wns ne "" && $period ne ""} {
 }
 report_timing_summary -file [file join $rptdir timing_summary.rpt]
 report_utilization    -file [file join $rptdir utilization_impl.rpt]
+report_drc            -file [file join $rptdir drc.rpt]
+report_methodology    -file [file join $rptdir methodology.rpt]
 
 set bit [glob -nocomplain [file join [get_property DIRECTORY [get_runs impl_1]] *.bit]]
 if {$bit eq ""} { fail "no bitstream was written" }
 file copy -force [lindex $bit 0] $rptdir
 puts "HEALTH: bitstream: [lindex $bit 0]"
 if {$wns eq "" || $wns < 0} { fail "setup timing not met (WNS = $wns)" }
+if {$whs eq "" || $whs < 0} { fail "hold timing not met (WHS = $whs)" }
 puts "HEALTH: PASS"
 exit 0
 EOF

@@ -80,7 +80,7 @@ The blocks below map directly to RTL entities and stage registers:
 - E-stage controls (`ALUControlE`, `SrcASelE`, `ALUSrcBE`, `BranchOpE`, `JumpE/JalrE`, `PCSrcE`).
 - M/W stage controls for memory access and write-back (`MemWriteM`, `MemReadM`, `MemSizeM`, `MemUnsignedM`, `RegWriteM`, `RegWriteW`, `ResultSrcW`, `MemSizeW`, `MemUnsignedW`).
 
-`StallD` freezes the D->E control register and `FlushE` inserts a bubble on hazards or taken branches.
+`FlushE` inserts a bubble in the D->E control register on data stalls and taken branches.
 
 ### `datapath_pipe`
 `datapath_pipe.vhd` is a **structural** architecture that instantiates five stage wrappers and wires the inter-stage signals between them. It contains no processes or inline logic; every functional element lives inside a named sub-entity, producing a clear per-stage hierarchy in Vivado's elaborated design:
@@ -94,60 +94,89 @@ The blocks below map directly to RTL entities and stage registers:
 A reusable **`pipe_reg`** entity (generic `WIDTH`, ports for `clk/rst/flush/stall/d/q`) implements all explicit pipeline registers. `InstrD` and `ReadDataW` remain sourced from the BRAM output registers as described below, so they do not have corresponding `pipe_reg` instances.
 
 ### `hazard_unit`
-`hazard_unit.vhd` resolves the three hazard classes of a 5-stage pipeline:
-data hazards (forwarding + load-use stall), control hazards (flush on taken
-branch/jump), and -- in the stall-only mode -- generic RAW stalls. The
-`FORWARDING_ENABLE` generic selects, at elaboration time, one of two
-mutually exclusive bodies via `if ... generate`. The stall/flush *outputs*
-(`StallF`, `StallD`, `FlushD`, `FlushE`) are computed by shared logic that is
-identical in both modes; only the internal stall condition (`stallD_i`) and
-the forwarding muxes differ.
+A hazard is a situation in which the next instruction cannot simply move on. A
+pipeline can have three kinds:
 
-The explanations below describe *why each condition exists*, not just what it
-computes.
+| Kind | In this core |
+| ---- | ------------ |
+| Structural: two instructions need the same hardware in the same cycle | Cannot occur. Instruction fetch and data accesses have separate memory ports, and the register file has two read ports and one write port. |
+| Data: an instruction needs a result that is not in the register file yet | Forwarding, or a stall when the value does not exist yet. |
+| Control: the next instruction is not known until a branch or jump is resolved | The core fetches the instruction at `PC+4`, and flushes it when the branch or jump goes somewhere else. |
 
-#### Forwarding-enabled mode (`FORWARDING_ENABLE=true`)
+`hazard_unit.vhd` is combinational. It looks at the instructions in D, E, M and W
+in the current cycle and decides what happens at the next clock edge:
 
-**Operand forwarding (`ForwardAE`, `ForwardBE`).** Each ALU operand mux picks
-its source for the instruction in E:
+| Output | Effect |
+| ------ | ------ |
+| `ForwardAE`, `ForwardBE` | select where the operands of the instruction in E come from |
+| `StallF` | the PC keeps its value |
+| `StallD` | the instruction in D stays there |
+| `FlushD` | a bubble enters D, instead of the instruction in F |
+| `FlushE` | a bubble enters E, instead of the instruction in D |
+
+The `FORWARDING_ENABLE` generic selects, at elaboration time, one of two modes
+(`if ... generate`). They differ in the forwarding selects and in the internal
+stall condition `stallD_i`; the stall and flush outputs are derived from it in the
+same way. To watch all of this in a running program, see
+[Reading the pipeline trace](pipeline_trace.md).
+
+#### Forwarding mode (`FORWARDING_ENABLE=true`)
+
+**Operand forwarding (`ForwardAE`, `ForwardBE`).** Each operand mux picks its
+source for the instruction in E:
 
 | Select | Source | Asserted when |
 | ------ | ------ | ------------- |
-| `"00"` | register file (`RDxE`) | no hazard, or source is `x0` (default) |
+| `"00"` | register file (`RDxE`) | no match, or the source is `x0` (default) |
 | `"10"` | `ALUResultM` (from M) | `RsxE = RdM` and `RegWriteM='1'` and `MemReadM='0'` and `RsxE /= x0` |
 | `"01"` | `ResultW` (from W)    | `RsxE = RdW` and `RegWriteW='1'` and `RsxE /= x0` |
 
-- **M before W priority.** If the same register is in flight in both M and W,
-  the copy in M is the *newer* write (it entered the pipeline later), so it
-  must win. The `if/elsif` order encodes this.
-- **`MemReadM='0'` on the M path.** A load in M does not have its data yet --
-  `ALUResultM` still holds the computed *address*. Forwarding it would inject
-  the address in place of the loaded value. Loads are instead handled by the
-  load-use stall below; one cycle later the value reaches W and is forwarded
-  safely from there (W-stage data is always the final committed value, so the
-  W path needs no such guard).
-- **`RsxE /= x0`.** `x0` is hardwired to zero and is never a real dependency,
-  so it must not trigger forwarding.
+- **M before W.** When instructions in M and in W write the same register, the
+  one in M is the newer one, so its value must win. The `if/elsif` order encodes
+  this.
+- **Loads in M.** `ALUResultM` of a load is the memory address, not the data.
+  `MemReadM='0'` excludes it. The load-use stall already keeps a dependent
+  instruction out of E while the load is in M, so this guard never decides; it
+  makes the condition correct on its own, without relying on the stall.
+- **Jumps in M.** `ALUResultM` of a `JAL`/`JALR` is the jump target, not the link
+  address `PC+4`. No guard is needed: the two instructions behind a jump are
+  flushed, so E holds a bubble while the jump is in M and in W. The first
+  instruction that can read the link register gets it from the register file.
+- **`RegWrite`.** Stores and branches have no `rd`, but immediate bits in that
+  field. Without this condition, they could look like producers.
+- **`RsxE /= x0`.** A write to `x0` is ignored, so its value must never be
+  forwarded.
 
-**Load-use stall (`stallD_i`).** A load in E (`ResultSrcEb0='1'`) produces its
-result only at the *end* of M -- too late to forward into the dependent
-instruction that is already in E during that same cycle. The fix is to stall F
-and D for one cycle and flush E (bubble), after which the load reaches W and
-its value forwards normally. The condition is:
+**Load-use stall.** A load presents its address to the data memory in M, and the
+data comes out in W. The next instruction would be in E one cycle too early:
+
+| Cycle | n | n+1 | n+2 |
+| ----- | - | --- | --- |
+| load | E | M | **W** (data here) |
+| next instruction, without a stall | D | **E** (needed here) | M |
+| next instruction, with the stall | D | D | **E** (forwarded from W) |
+
+So it stays in D for one cycle, and E receives a bubble. The condition, for a load
+in E (`ResultSrcEb0='1'`), is:
 
 ```
 stallD_i = ResultSrcEb0='1'
            and ( (Rs1D=RdE and Rs1D/=x0) or (Rs2D=RdE and Rs2D/=x0) )
 ```
 
-The `/=x0` guards prevent a false stall when the consumer reads `x0`.
+**Register fields that are not registers.** The unit compares the instruction bits
+where `rs1` and `rs2` would be, also for instructions that do not have them
+(`LUI`, `AUIPC`, `JAL`, and the `rs2` field of loads and immediate instructions).
+Immediate bits there can match a register number by chance. This never gives a
+wrong result: the operand muxes ignore a forwarded value that is not used, and a
+load-use stall that was not needed only costs a cycle. The trace marks such a
+forwarding select as `(unused)`.
 
 #### Stall-only mode (`FORWARDING_ENABLE=false`)
 
-`ForwardAE/ForwardBE` are tied to `"00"` (the ALU always reads the register
-file), so every RAW dependency must be resolved by stalling until the producer
-writes back in W. `stallD_i` is the OR of the same load-use term *and* a
-generic RAW term:
+`ForwardAE/ForwardBE` are tied to `"00"` (the ALU always reads the register file),
+so every data hazard is resolved by waiting in D. `stallD_i` is the OR of the
+load-use term, which is a subset here, and a generic RAW (read-after-write) term:
 
 ```
 rawStallD_b = (Rs1D=RdE or Rs2D=RdE) and RegWriteE='1' and RdE/=x0
@@ -155,15 +184,16 @@ rawStallD_b = (Rs1D=RdE or Rs2D=RdE) and RegWriteE='1' and RdE/=x0
            or (Rs1D=RdW or Rs2D=RdW) and RegWriteW='1' and RdW/=x0
 ```
 
-- **`RegWriteE/M/W='1'`.** Stores (S-type) and branches (B-type) reuse the `Rd`
-  bit-field for immediate bits, so a non-zero `Rd` does *not* imply a register
-  write. Gating on the actual `RegWrite` control avoids stalling on
-  dependencies that do not exist.
-- **`Rdx /= x0`.** A "write to `x0`" is discarded by the ISA, so an instruction
-  whose destination is `x0` (e.g. `BEQ`, which encodes `Rd=0`) is not a
-  producer and must not cause a stall.
+- An instruction that uses the result of the one before it waits three cycles: while
+  the producer is in E, in M, and in W.
+- **The W term** is not strictly necessary, because the register file bypass already
+  delivers the value that W writes in the same cycle. It is kept so that this mode
+  does not depend on the bypass, and costs one cycle per hazard.
+- **`RegWriteE/M/W='1'`.** Stores and branches have immediate bits in the `rd` field.
+- **`Rdx /= x0`.** A write to `x0` is ignored, for example by `jal x0, ...` (the `j`
+  pseudo-instruction) and by `nop`, so nothing has to wait for it.
 
-#### Shared stall/flush outputs (both modes)
+#### Stall and flush outputs (both modes)
 
 ```
 StallF = stallD_i and not PCSrcE
@@ -172,32 +202,38 @@ FlushD = PCSrcE
 FlushE = stallD_i or PCSrcE
 ```
 
-- **`StallF` / `StallD`** freeze the PC and the F/D register so the dependent
-  instruction stays in D until the hazard clears.
-- **`FlushD = PCSrcE`** kills the instruction in D when a branch/jump resolves
-  taken in E: that instruction was fetched speculatively from the fall-through
-  path and must become a bubble.
-- **`FlushE`** inserts a bubble into E for *either* reason: (1) a data stall has
-  frozen D, so the instruction already in E must not be re-executed; or (2) a
-  taken branch, whose wrong-path successor in E must be squashed.
-- **`and not PCSrcE` on the stalls.** When a taken branch coincides with a data
-  stall, the PC must still redirect to the target. `StallF` is the *only* gate
-  on the PC update (there is no flush on the PC), so without this term the PC
-  would freeze and the core would re-fetch the wrong-path instruction forever
-  -- hence the guard is **required on `StallF`**. On `StallD` it is
-  **redundant**: `FlushD=PCSrcE` already clears the F/D register, and `pipe_reg`
-  prioritises flush over stall (`rst/flush > stall > load`), so the F/D register
-  becomes a bubble regardless of `StallD`. It is kept on `StallD` only for
-  symmetry. Note also that in forwarding mode `stallD_i` (load in E) and
-  `PCSrcE` (taken branch/jump in E) are mutually exclusive -- the same E-stage
-  instruction cannot be both -- so the guard only ever *fires* in stall-only
-  mode, where a `JAL`/`JALR` both writes `rd` and sets `PCSrcE`.
+- **Data stall.** `StallF` keeps the PC and `StallD` keeps the instruction in D. The
+  instruction word is in the output register of the IMEM, which `imem_en` holds.
+  `FlushE` is needed as well: without the bubble, the waiting instruction would
+  enter E now, with an operand that is not ready, and once more when the stall ends.
+  The instruction that is in E is not affected; it moves on to M.
+- **Taken branch or jump.** When it resolves in E (`PCSrcE='1'`), the two younger
+  instructions, in D and in F, are on the wrong path. At the next clock edge they
+  would enter E and D, so those two stages receive bubbles: **`FlushE`** kills the
+  instruction that is in D, and **`FlushD`** the one that is in F. The target is
+  fetched in the next cycle, so a taken branch or jump costs two cycles.
+- **How the bubbles are made.** `FlushE` clears the D->E registers; with all control
+  signals at zero, nothing happens in the later stages. `FlushD` clears `PCD` and
+  `PCPlus4D`, and the `flush_d_hold` register replaces the instruction word by a NOP
+  in the next cycle, because the IMEM output register holds the wrong-path
+  instruction by then.
+- **`and not PCSrcE` on the stalls.** In stall-only mode, a `JAL`/`JALR` in E can ask
+  for both a redirect and a data stall: it writes a register that the wrong-path
+  instruction in D reads. The redirect must win, so both guards are **required**:
+  - on `StallF`, because the PC would keep its value. One cycle later the jump has
+    left E, so it would be lost, and the core would continue on the wrong path;
+  - on `StallD`, because the wrong-path instruction would stay in D and execute.
+    `FlushD` does not remove it: `imem_en` and `flush_d_hold`, which replace or mask
+    the instruction word, act only when `StallD='0'`.
+
+  In forwarding mode the two cannot coincide, because a stall needs a load in E and a
+  redirect a branch or jump in E.
 
 ### Memory helpers (`mem_access_unit`, `load_extend_unit`)
-`mem_access_unit.vhd` computes byte strobes and aligned store data for SB/SH/SW, and returns a raw load word for later extension. `load_extend_unit.vhd` applies byte/half/word sign/zero extension in the writeback stage using `MemSizeW/MemUnsignedW`.
+`mem_access_unit.vhd` computes byte strobes and aligned store data for SB/SH/SW. `load_extend_unit.vhd` applies byte/half/word sign/zero extension in the writeback stage using `MemSizeW/MemUnsignedW`.
 
 ### `regfile`
-`regfile.vhd` is a 2R/1W register file with rising-edge writeback and a combinational write-forwarding (bypass) mux at each read port. This resolves same-cycle W->D read-after-write without requiring a falling-edge write, keeping all sequential logic on a single clock edge for BRAM inference and timing closure (see [Textbook differences](textbook_differences.md) for rationale).
+`regfile.vhd` is a 2R/1W register file with rising-edge writeback and a combinational write-forwarding (bypass) mux at each read port. This resolves same-cycle W->D read-after-write without requiring a falling-edge write, keeping all sequential logic on a single clock edge, and its asynchronous reads map to distributed RAM on the FPGA (see [Textbook differences](textbook_differences.md) for rationale).
 
 ## Core Operation (Pipeline)
 

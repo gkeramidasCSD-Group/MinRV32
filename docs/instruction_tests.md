@@ -7,12 +7,12 @@ If you want the end-to-end "simulate -> waves -> asm/C tests -> FPGA validation"
 ## Workflow
 
 1. Build and convert the test to hex (`scripts/build_prog.sh` handles both instruction/data images and accepts `.S` or `.c` sources).
-2. Use `sim/tb_minrv32.vhd` to preload the instruction/data memories with those hex files, run the pipelined core, and read the signature window after a configurable number of cycles.
+2. Use `sim/tb_minrv32.vhd` to preload the instruction/data memories with those hex files, run the pipelined core until the program reaches its final loop (a jump or branch to itself), and read the signature window. A program that does not get there within `MAX_CYCLES` fails.
 3. Compare the observed signature against the expected `.sig`. The expected words come from the Spike ISA simulator (see [Golden signatures with Spike](#golden-signatures-with-spike)).
 
 Scripts are provided to automate these steps with GHDL:
 
-- `scripts/run_test.sh [--trace] <name>` - compile `tests/isa/<name>.S` or `.c`, run the testbench, and stop on the first signature mismatch. Use `--trace` to print per-instruction traces. Override `MAX_CYCLES` in the environment if a test requires more cycles.
+- `scripts/run_test.sh [--trace] <name>` - compile `tests/isa/<name>.S` or `.c`, run the testbench until the program reaches its final loop, and compare the signature window with the `.sig` file. Use `--trace` to print per-instruction traces. Override `MAX_CYCLES` in the environment if a test requires more cycles.
 - `scripts/run_test.sh [--fst|--vcd|--wave] <name>` - also dumps a waveform under `build/waves/` so you can inspect the pipeline in GTKWave (or other viewers).
 - `FORWARDING_ENABLE=false scripts/run_test.sh <name>` - disable forwarding and use stall-only hazards (useful for debugging or verifying hazard handling).
 - `scripts/run_tests.sh [--trace] [--verbose]` - iterate over every test with a `.sig` file in `tests/isa/` (both `.S` and `.c` sources) and call `run_test.sh` for batch regressions. All tests run to completion; a pass/fail summary is printed at the end. Pass `--trace` to enable tracing for all tests.
@@ -25,10 +25,15 @@ See [Scripts overview](scripts.md) for a quick reference of every helper script.
 ## Available smoke tests
 
 - `addi_only` - minimal first test; exercises only ADDI.
+- `pipeline_demo` - forwarding, a load-use stall and a taken branch in nine instructions; its trace is explained in [Reading the pipeline trace](pipeline_trace.md).
 - `alu_ops` and `alu_imm` - cover the OP/OP-IMM arithmetic-logical instructions.
 - `load_store` - exercises byte/half/word loads plus SB/SH/SW alignment.
 - `lui_auipc` - verifies absolute and PC-relative address materialization.
 - `branch_jump` - checks JAL/JALR and all six branch encodings.
+- `branch_edge` - every conditional branch with less, equal and greater operands, as signed and unsigned numbers.
+- `jump_edge` - backward and long jumps, odd JALR targets, and JALR base registers that are forwarded or just loaded.
+- `byte_lanes` - byte and halfword loads and stores in every lane.
+- `hazards` - forwarding from each stage and its priority, `x0`, encodings whose `rd` field is not a register, load-use stalls, and wrong-path instructions.
 - `factorial` - a C program that tests recursive function calls, stack usage, and arithmetic.
 - `full_core` - a higher level C program that hammers arithmetic, logic, load/store, and control flow as an integration test.
 
@@ -37,90 +42,40 @@ A new test is picked up automatically: `run_tests.sh` runs every test that has a
 
 ## Running the `full_core` C program
 
-`tests/isa/full_core.c` is a self-contained bare-metal workload that mimics the shape of real firmware: it brings its own `_start` stub, initializes the stack pointer, exercises many instruction combinations, and finally writes a 9-word signature to `0x2000_0100`. Run it (and any future C-based tests) with the existing script:
+`tests/isa/full_core.c` is a self-contained bare-metal workload that mimics the shape of real firmware: it brings its own `_start` stub, initializes the stack pointer, exercises many instruction combinations, and finally writes a 10-word signature to `0x2000_0100`. Run it (and any future C-based tests) with the existing script:
 
 ```
 ./scripts/run_test.sh full_core
 ```
 
-The script compiles the C file, converts it to instruction/data hex images, launches the GHDL testbench, and stops on the first signature mismatch against `tests/isa/full_core.sig`. Override `MAX_CYCLES` if you need more runtime.
+The script compiles the C file, converts it to instruction/data hex images, launches the GHDL testbench, and compares the signature with `tests/isa/full_core.sig` when the program reaches its final loop. Override `MAX_CYCLES` if you need more runtime.
 
 Once a test passes under GHDL, you can also load the same `build/full_core.text.hex` / `build/full_core.data.hex` images into an interactive DigitalJS schematic of the full pipeline and step through it cycle-by-cycle in the browser. See [Learning path -- step 5](learning_path.md#5-step-through-the-full-pipeline-in-digitaljs-with-firmware-loaded) and [Scripts overview -- memory initialization for DigitalJS](scripts.md#memory-initialization-for-digitaljs).
 
-## Optional per-instruction trace logging
+## Optional pipeline trace
 
-The testbench can emit a per-cycle pipeline snapshot that shows the state of
-all five pipeline stages simultaneously. Each trace block is printed once per
-clock cycle and contains lines from **different** pipeline stages -- meaning
-different instructions appear on different lines of the same block. This uses
-simulation-only wrappers (`sim/riscvpipe_trace.vhd`, `sim/top_trace.vhd`) so
-the synthesizable RTL remains unchanged.
-
-Enable tracing with `--trace`:
+The testbench can print what is in every pipeline stage, in every clock cycle:
 
 ```
-scripts/run_test.sh --trace full_core
+./scripts/run_test.sh --trace pipeline_demo
 ```
 
-The GHDL compile list already includes the trace wrappers, but if you run GHDL
-manually ensure `sim/top_trace.vhd` and `sim/riscvpipe_trace.vhd` are
-compiled before `sim/tb_minrv32.vhd`.
-
-### Understanding the trace: annotated pipeline snapshot
-
-Each trace block is a snapshot of the pipeline at one clock edge. The lines
-tap **different pipeline stages**, and each line is annotated with the
-instruction that is actually **in** that stage:
-
-| Trace line | Pipeline stage | Signal source |
-|---|---|---|
-| `ASM=` + `FETCH:` | Fetch/Decode boundary | InstrD, PCF |
-| `DECODE [instr]:` | Decode (D) | ImmSrcD |
-| `EXEC [instr]:` | Execute (E) | SrcASelE, ALUSrcBE, ALUControlE |
-| `MEM [instr]:` | Memory (M) | MemWriteM, MemReadM, MemSizeM |
-| `WB [instr]:` | Writeback (W) | ResultSrcW, RegWriteW |
-| `HAZARD [instr]:` | Hazard unit (E) | ForwardAE, ForwardBE, StallF/D, FlushD/E |
-
-The `[instr]` annotation on each line shows exactly which instruction occupies
-that pipeline stage. Flushed/empty pipeline slots appear as `[---]`. The
-`HAZARD:` line is annotated with the E-stage instruction because forwarding
-and stall decisions are made for the instruction in Execute.
-
-### Worked example
-
-Given these instructions in program order:
-
 ```
-0x00: lui x5, 0x20000000        (instr 1)
-0x04: addi x5, x5, 256          (instr 2)
-0x08: addi x6, x0, 5            (instr 3)
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [lw x6, 0(x5)]: PC=0x00000008 INSTR=0x0002A303 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
 ```
 
-When instr 3 enters Decode, the trace block is:
+Each line is one stage, so each line shows another instruction. The `HAZARD`
+lines show forwarding, stalls and flushes. [Reading the pipeline trace](pipeline_trace.md)
+explains every field and goes through a program cycle by cycle.
 
-```
-ASM=addi x6, x0, 5
-FETCH: PC=0x0000000C INSTR=0x00500313
-DECODE [addi x6, x0, 5]: ImmSrc=I
-EXEC [addi x5, x5, 256]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [lui x5, 0x20000000]:
-WB [addi x0, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x5, x5, 256]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
-```
-
-The `HAZARD [addi x5, x5, 256]: FwdA=M` means: `addi x5, x5, 256` is in the
-Execute stage and needs `x5` from its rs1. `lui x5` is in the Memory stage
-and has the result, so the hazard unit forwards from M.
-
-### Hazard signal reference
-
-The `HAZARD:` line is only printed when at least one field is non-default:
-
-- `StallF/StallD`: `stall` freezes Fetch/Decode; `run` allows them to advance.
-- `FlushD/FlushE`: `flush` inserts a bubble/NOP; `keep` leaves the stage intact.
-- `FwdA/FwdB`: `rf` uses regfile operands, `M` forwards from Memory stage, `W` forwards from Writeback stage.
-
-Each trace block is separated from other simulator output by a blank line.
+The GHDL compile list already includes the trace wrapper, but if you run GHDL
+manually ensure `sim/top_trace.vhd` is compiled before `sim/tb_minrv32.vhd`.
 
 ## Waveform dumps (GTKWave)
 
@@ -145,6 +100,8 @@ The ISA tests are integration tests. For quick module bring-up and waveform expl
 Current unit testbenches:
 
 - `sim/unit/tb_alu.vhd`
+- `sim/unit/tb_dmem.vhd`
+- `sim/unit/tb_maindec.vhd`
 - `sim/unit/tb_regfile.vhd`
 - `sim/unit/tb_mem_access_unit.vhd`
 - `sim/unit/tb_hazard_unit.vhd`
@@ -174,8 +131,9 @@ You can author new freestanding C tests in `tests/isa/` by following the pattern
    - `1: j 1b` is a *local numeric label* loop. `1b` means "label `1` searching backwards", so this is `j self` -- an infinite spin loop. If `main` returns (it shouldn't in a bare-metal test), this traps the PC here instead of letting it execute arbitrary memory contents.
 2. Include `<stdint.h>` only; assume no libc/runtime. Keep everything freestanding and write to the signature buffer through a `volatile uint32_t *` mapped at `0x2000_0100`.
 3. Implement deterministic workloads using only the supported RV32I subset - stick to integer math and memory, avoid division or CSR/system calls.
-4. Emit final observation words into the signature window (as `full_core.c` does with `sig[0]`, `sig[1]`, ...) so the testbench can compare them against a `.sig` file you capture from a golden simulation.
-5. Generate the expected results with Spike: `./scripts/gen_golden.sh --words N --write <test>` writes the `N` words of the signature buffer (`0x2000_0100`) to `tests/isa/<test>.sig` (see [Golden signatures with Spike](#golden-signatures-with-spike)). Do not write raw code or `.rodata` addresses into the signature; see [code-address differences](#golden-signatures-with-spike-code-address-differences). Once the file exists, `scripts/run_test.sh <test>` can regress it automatically.
+4. End the program in a one-instruction loop, such as `j .` in assembly or `while (1) {}` in C. The testbench and Spike both take it as the end of the program, and only then read the signature.
+5. Emit final observation words into the signature window (as `full_core.c` does with `sig[0]`, `sig[1]`, ...) so the testbench can compare them against a `.sig` file you capture from a golden simulation.
+6. Generate the expected results with Spike: `./scripts/gen_golden.sh --words N --write <test>` writes the `N` words of the signature buffer (`0x2000_0100`) to `tests/isa/<test>.sig` (see [Golden signatures with Spike](#golden-signatures-with-spike)). Do not write raw code or `.rodata` addresses into the signature; see [code-address differences](#golden-signatures-with-spike-code-address-differences). Once the file exists, `scripts/run_test.sh <test>` can regress it automatically.
 
 These steps keep every C program completely freestanding, meaning they can run on the RTL core, in GHDL, or on any other RV32I platform that provides the same memory map and signature buffer.
 
@@ -229,7 +187,7 @@ Writing to the signature window is not affected: `sig[i] = value` stores to the 
 
 **How to spot the problem.** If `--check` (or `run_test.sh`) reports a word that differs by exactly `0x8000_0000`, a code address has leaked into the signature.
 
-Moving the core's code to `0x8000_0000` would remove this difference; see [Future work: one memory map for the core and Spike](memory_map.md#future-work-one-memory-map-for-the-core-and-spike).
+Moving the core's code to `0x8000_0000` would remove this difference, but gains little else; see [Design note: one memory map for the core and Spike?](memory_map.md#design-note-one-memory-map-for-the-core-and-spike).
 
 ### Golden signatures with Spike: other differences
 
@@ -251,12 +209,12 @@ A test that reads `t0` or `a1` before writing it gets different values. Write ev
 | Case | MinRV32 | Spike |
 | --- | --- | --- |
 | Misaligned `lh`/`lhu`/`lw`/`sh`/`sw` | Ignores the low address bits: a word access uses the aligned word, a halfword access uses address bit 1. Example: `lw` from `0x2000_0109` reads the word at `0x2000_0108`. | Misaligned-access exception |
-| Access outside the memory windows (IMEM 8 KiB at `0x8000_0000` on Spike, DMEM 8 KiB at `0x2000_0000`) | Wraps the address into the 8 KiB array: `0x2000_2000` reads `0x2000_0000`. Loads below `0x2000_0000` read IMEM; stores always write DMEM, so a store to a code address overwrites a DMEM word. | Access-fault exception |
-| `ecall`, `ebreak`, other undecoded instructions | No-op | Exception (environment call, breakpoint or illegal instruction) |
+| Access outside the memory windows (IMEM 8 KiB at `0x8000_0000` on Spike, DMEM 8 KiB at `0x2000_0000`) | Loads wrap the address into the 8 KiB array: `0x2000_2000` reads `0x2000_0000`, and loads below `0x2000_0000` read IMEM. Stores outside DMEM are ignored (the testbench stops with an error). | Access-fault exception |
+| `ecall`, `ebreak`, other unsupported instructions (for example `mul`) | No-op; the testbench prints a warning | Exception (environment call, breakpoint or illegal instruction) |
 
 CSR instructions (`csrr`, `rdcycle`, ...) do not assemble with `-march=rv32i`, so they cannot reach either simulator.
 
-**How to spot a trap.** `gen_golden.sh` does not detect a trap: the trap loop at PC `0x0` looks like the final self-loop, so the script reads whatever the signature window holds at that point, often zeros. Look at `build/golden/<name>.spike.log`. After a normal run the two PC values are an address in `0x8000_xxxx` (the final `j .` loop); after a trap they are `0x00000000`.
+**How to spot a trap.** `gen_golden.sh` stops with `Program trapped on Spike` and writes no signature. It looks at the final PC: after a normal run it is an address in `0x8000_xxxx` (the final `j .` loop); after a trap it is `0x00000000`. The output of Spike is in `build/golden/<name>.spike.log`.
 
 ### Running a program on Spike by hand
 

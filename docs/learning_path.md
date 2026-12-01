@@ -124,32 +124,29 @@ Run an existing assembly test:
 ./scripts/run_test.sh addi_only
 ```
 
-Run with per-instruction trace to see how each instruction flows through the
-pipeline stages (decoded assembly, control signal selections per stage, and
-hazard unit decisions):
+Run with the pipeline trace to see what is in every stage, in every clock cycle:
 
 ```sh
-./scripts/run_test.sh --trace addi_only
+./scripts/run_test.sh --trace pipeline_demo
 ```
 
-Example trace output (one block per clock cycle):
+One block of the trace:
 
 ```
-ASM=addi x6, x0, 5
-FETCH: PC=0x0000000C INSTR=0x00500313
-DECODE [addi x6, x0, 5]: ImmSrc=I
-EXEC [addi x5, x5, 256]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [lui x5, 0x20000000]:
-WB [addi x0, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x5, x5, 256]: FwdA=M FwdB=rf
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [lw x6, 0(x5)]: PC=0x00000008 INSTR=0x0002A303 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
 ```
 
-Each block is a **pipeline snapshot**: the `[instruction]` annotation on each
-line shows exactly which instruction occupies that pipeline stage. Empty/flushed
-slots appear as `[---]`. The `HAZARD:` line is annotated with the E-stage
-instruction because forwarding decisions are made for the instruction in Execute.
-See [Instruction tests -- trace logging](instruction_tests.md#optional-per-instruction-trace-logging)
-for a worked example and signal reference.
+Each line is one stage in the same cycle, so each line shows another
+instruction; the oldest one is in `WB`. `[---]` is a bubble (an empty slot). The
+`HAZARD` lines show the decisions of the hazard unit. Here, `addi` in Execute
+takes `x5` from `lui` in Memory. [Reading the pipeline trace](pipeline_trace.md)
+goes through the whole program cycle by cycle.
 
 Run with waves and view in GTKWave:
 
@@ -256,7 +253,7 @@ simulation, but observing the store bus with an Integrated Logic Analyzer
 2. Insert an ILA on the `MARK_DEBUG`'d nets in `top.vhd` (`dmem_addr_i`,
    `dmem_wdata_i`, `dmem_write_en_i`, `dmem_wstrb_i`, `pc`, `instr`).
 3. Trigger on a store into the signature window (`dmem_write_en_i == 1` and
-   `dmem_addr_i == 32'h2000_01??`).
+   `dmem_addr_i == 32'h2000_01XX`).
 4. Run the design on the board and let the ILA capture fire.
 5. Extract the captured `dmem_wdata_i` words in address order and compare
    against `tests/isa/<test>.sig`.

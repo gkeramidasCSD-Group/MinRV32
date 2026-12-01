@@ -13,12 +13,16 @@ The project is not tied to a specific FPGA device; any board supported by Vivado
 
 - **Component bring-up with unit testbenches** (`sim/unit/`) and optional wave dumps (`--fst`) for GTKWave.
 - **Full-core ISA + C regression tests** (`tests/isa/`) that self-check via a memory-mapped **signature window** (`.sig` files).
+- **Official RISC-V tests** (`rv32ui` of riscv-tests, as a git submodule).
 - **Waveform-first debugging**: dump `.fst`/`.vcd`/`.ghw` from the same tests you use for correctness.
 - **Vivado FPGA flow** with **on-chip ILA capture** of the signature window (JTAG, triggered on stores to `0x2000_0100`) to validate results on hardware.
 
 When instructions reference the repository root, they use the placeholder `<repo_root>`.
 
 ## Software prerequisites
+
+Clone with `git clone --recurse-submodules`, or run
+`git submodule update --init` afterwards, to get the official RISC-V tests.
 
 Required (simulation + building test programs):
 
@@ -58,9 +62,9 @@ For install commands on Ubuntu 24.04, with or without `sudo`, see [Prerequisites
    ./scripts/view_wave.sh build/waves/addi_only.fst
    ```
 
-   The `--trace` flag prints a per-instruction trace showing the decoded
-   assembly, control signal selections at each pipeline stage, and hazard unit
-   decisions. Combine it with `--fst` to get both console trace and waveforms.
+   The `--trace` flag prints what is in every pipeline stage in every clock
+   cycle: the instruction, its control signals, and the decisions of the hazard
+   unit (see [Reading the pipeline trace](docs/pipeline_trace.md)). Combine it with `--fst` to get both console trace and waveforms.
 
 3. **Run a freestanding C test (correctness via `.sig`, per-instruction trace + waves)**
 
@@ -90,7 +94,8 @@ For install commands on Ubuntu 24.04, with or without `sudo`, see [Prerequisites
 
    ```tcl
    # Signature base = 0x2000_0100, DMEM base = 0x2000_0000.
-   # Trigger: dmem_write_en_i == 1 AND dmem_addr_i == 32'h2000_01??
+   # Trigger (set in the ILA dashboard): dmem_write_en_i == 1 AND
+   # dmem_addr_i == 32'h2000_01XX (X = don't care)
    set ila [lindex [get_hw_ilas] 0]
    run_hw_ila  $ila
    wait_on_hw_ila $ila
@@ -108,7 +113,10 @@ The core targets a small "GCC-friendly" RV32I subset that can run useful freesta
 - Loads/stores: `LB/LBU/LH/LHU/LW`, `SB/SH/SW`
 - Integer ALU: OP-IMM + OP (`ADD/SUB/AND/OR/XOR/SLT/SLTU/SLL/SRL/SRA`, plus immediate forms)
 
-Omitted (by design): `FENCE*`, CSR/system instructions, `ECALL/EBREAK`.
+Omitted (by design): `FENCE*`, CSR/system instructions, `ECALL/EBREAK`. The core
+has no exceptions: an instruction that it does not support, including those of
+other extensions such as `MUL`, does nothing (NOP). The testbench prints a
+warning when that happens.
 
 ## Reference textbook
 
@@ -135,6 +143,8 @@ Architecture (how it works):
 Simulation + tests (how you validate it):
 
 - [Instruction tests](docs/instruction_tests.md)
+- [Official RISC-V tests](docs/riscv_tests.md) - run the `rv32ui` programs of riscv-tests; 40 of 42 pass, and why the other two cannot.
+- [Reading the pipeline trace](docs/pipeline_trace.md) - what every line of `--trace` means, with a program explained cycle by cycle.
 - [Scripts overview](docs/scripts.md)
 - [Manual testing](docs/manual_testing.md) - run every test by hand and check the results that open in a window (waveforms, schematics, DigitalJS, Vivado). `scripts/health_check.sh` runs the terminal tests automatically.
 

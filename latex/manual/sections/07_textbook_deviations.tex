@@ -57,7 +57,7 @@ loads targeting the text region (for \texttt{.rodata} constants). This avoids
 duplicating IMEM in synthesis. \\
 \addlinespace
 Flush around BRAM outputs &
-Because BRAM outputs cannot be overridden like a conventional F$\rightarrow$D register, a small \texttt{flush\_d\_hold} mechanism inserts a NOP on the following cycle to implement the same logical flush behavior. \\
+The instruction word is in the IMEM output register, which the memory template does not clear. The \texttt{flush\_d\_hold} register remembers \texttt{FlushD} for one cycle, and in that cycle a mux replaces the wrong-path instruction in D by a NOP. \\
 \addlinespace
 Byte-write inference &
 Stores use a byte-lane write pattern aligned with Xilinx BRAM inference templates (direct per-byte enable assignments). \\
@@ -79,9 +79,9 @@ Instruction and data ports are split at the top-level wrapper (\texttt{top.vhd})
 The documentation calls out a few guards that are easy to miss when moving from
 diagrams to working RTL:
 \begin{itemize}[leftmargin=*]
-  \item M-stage forwarding excludes loads (load data is only valid in W).
+  \item M-stage forwarding excludes loads: \texttt{ALUResultM} of a load is the memory address. The load-use stall already prevents this case; the guard makes the condition correct on its own.
   \item RAW stall checks are gated by \texttt{RegWrite} to avoid false dependencies on encodings that carry a non-zero \texttt{Rd} field but do not write a register.
-  \item A control-flow redirect (taken branch/jump) must override data stalls so the pipeline advances to the correct target and makes forward progress.
+  \item A control-flow redirect must override data stalls. In stall-only mode a \texttt{JAL}/\texttt{JALR} in E can ask for both in the same cycle; otherwise the jump would be lost and the wrong-path instruction would execute.
 \end{itemize}
 
 \subsection{True dual-port IMEM for \texttt{.rodata} loads}
@@ -125,13 +125,13 @@ roughly 1024 words, so BRAM usage scales approximately as
 \subsection{Register file: rising-edge write with bypass}
 The Harris \& Harris reference writes the register file on the falling edge so
 a same-cycle Decode-stage read sees the freshly written value. This repository
-writes on the rising edge (single-edge clocking for BRAM/timing closure) and
-adds a simple combinational bypass per read port for the same-cycle
+writes on the rising edge (single-edge clocking, for timing closure and so that
+the register file maps to distributed RAM) and adds a simple combinational bypass per read port for the same-cycle
 W$\rightarrow$D case:
 
 \begin{lstlisting}[style=minrv,language=VHDL]
 rs1_data <= rd_data when (rd_write = '1' and rs1_addr = rd_addr and rs1_addr /= "00000")
-            else read_reg(regs, rs1_addr);
+            else ram_rs1;
 \end{lstlisting}
 
 \subsection{Textbook vs BRAM-style timing at the stage boundary}

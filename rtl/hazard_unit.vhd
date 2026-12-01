@@ -19,6 +19,21 @@ use ieee.std_logic_1164.all;
 -- Entity: hazard_unit
 -- Classic 5-stage hazard unit with forwarding, load-use stall, and flush.
 -- Mirrors the Harris & Harris pipeline control flow.
+--
+-- Purely combinational: it looks at the instructions that are in D, E, M and W in
+-- this cycle and decides what the pipeline registers do at the next clock edge.
+--
+--   ForwardAE/BE  where the operands of the instruction in E come from
+--   StallF        the PC keeps its value
+--   StallD        the instruction in D stays there
+--   FlushD        a bubble enters D, instead of the instruction in F
+--   FlushE        a bubble enters E, instead of the instruction in D
+--
+-- The unit compares register *fields* (bits 19:15 and 24:20 of the instruction).
+-- Instructions without rs1 or rs2 have immediate bits there, which can look like
+-- a register number. This never gives a wrong result: a forwarded value that the
+-- instruction does not use is ignored by the operand muxes, and a stall that was
+-- not needed only costs a cycle.
 -- ============================================================================
 
 entity hazard_unit is
@@ -59,11 +74,11 @@ begin
   -- ==========================================================================
   -- FORWARDING ENABLED
   -- ==========================================================================
-  -- With forwarding paths from M and W back to the E-stage ALU inputs,
-  -- most RAW (Read-After-Write) data hazards are resolved without stalling.
-  -- The only remaining data hazard is the load-use case: a load produces
-  -- its result at the end of the M stage, which is too late to forward
-  -- into the same cycle's E stage, so a one-cycle stall is required.
+  -- With forwarding paths from M and W back to the E-stage ALU inputs, most RAW
+  -- (Read-After-Write) data hazards are resolved without stalling. The remaining
+  -- one is the load-use case. A load presents its address to the data memory in
+  -- M, and the data comes out of the memory in W. The next instruction would be
+  -- in E while the load is in M, one cycle too early, so it must wait one cycle.
   -- ==========================================================================
   gen_fwd : if FORWARDING_ENABLE generate
     signal lwStallD_b : boolean;
@@ -95,23 +110,23 @@ begin
       if not is_zero(Rs1E) then
         -- x0 is hardwired to zero -- never a hazard source, skip it.
 
-        -- M-stage forwarding:
-        -- Only safe when the producer is an ALU-type instruction whose
-        -- result (ALUResultM) is already computed and sitting on the bus.
-        -- If the producer is a LOAD (MemReadM='1'), the data memory has
-        -- not produced the value yet -- forwarding ALUResultM would capture
-        -- the *address* (ALU output) instead of the loaded data, silently
-        -- corrupting execution. Loads are handled by the load-use stall
-        -- below; after the stall, the value reaches W and is forwarded
-        -- from there.
+        -- M-stage forwarding: the producer is one instruction ahead, and its
+        -- result is ALUResultM. Two kinds of instructions in M write a register
+        -- with something else than ALUResultM:
+        --   * A load: ALUResultM is the memory address, not the data. The
+        --     MemReadM guard excludes it. The load-use stall below already
+        --     keeps a dependent instruction out of E in this cycle, so the
+        --     guard never decides; it makes the condition safe on its own.
+        --   * JAL/JALR: ALUResultM is the jump target, not the link address
+        --     PC+4. No guard is needed: the two instructions behind a jump are
+        --     flushed, so E holds a bubble while the jump is in M and in W.
         if (Rs1E = RdM) and RegWriteM = '1' and MemReadM = '0' then
           ForwardAE <= "10";
 
-        -- W-stage forwarding:
-        -- ResultW is always the final committed value -- whether it came
-        -- from the ALU, the data memory (load), or PC+4 (JAL/JALR).
-        -- Therefore forwarding from W is always safe regardless of the
-        -- original instruction type.
+        -- W-stage forwarding: the producer is two instructions ahead, or it is
+        -- a load one instruction ahead after its stall. ResultW is the value
+        -- that is written to the register file, so it is right for every kind
+        -- of instruction.
         elsif (Rs1E = RdW) and RegWriteW = '1' then
           ForwardAE <= "01";
         end if;
@@ -128,16 +143,22 @@ begin
     end process p_forward_select;
 
     -- ---- Load-use stall -------------------------------------------------
-    -- Issue: a load in E (ResultSrcEb0='1') will only produce its result
-    -- at the end of M. If the very next instruction (now in D) reads that
-    -- same register, the result is not yet available to forward.
+    -- Issue: a load is in E (ResultSrcEb0='1'), and the next instruction, in D,
+    -- reads the register that it loads. Without a stall:
     --
-    -- Solution: stall F and D for one cycle, and flush E to insert a
-    -- bubble (NOP). After the extra cycle the load has moved to W, where
-    -- its value (ResultW) can be forwarded normally to E.
+    --   cycle          n        n+1      n+2
+    --   load           E        M        W   <- data available here
+    --   next           D        E   <- needed here, one cycle too early
     --
-    -- The is_zero guard avoids false stalls: x0 is always zero and is
-    -- never a real dependency.
+    -- Solution: keep the instruction in D (and the PC) for one cycle and send a
+    -- bubble to E. One cycle later the load is in W, and ResultW is forwarded:
+    --
+    --   cycle          n        n+1      n+2
+    --   load           E        M        W
+    --   next           D        D        E   <- ForwardAE/BE = "01"
+    --   (bubble)                E        M
+    --
+    -- The is_zero guards avoid stalls for x0, which is always zero.
     lwStallD_b <= (ResultSrcEb0 = '1') and
                   ((Rs1D = RdE and not is_zero(Rs1D)) or
                    (Rs2D = RdE and not is_zero(Rs2D)));
@@ -148,11 +169,10 @@ begin
   -- ==========================================================================
   -- FORWARDING DISABLED
   -- ==========================================================================
-  -- Without bypass paths the ALU always reads from the register file.
-  -- Every RAW hazard must therefore be resolved by stalling: the Decode
-  -- stage is frozen until the producing instruction has written its result
-  -- back in the W stage. This is simpler but significantly reduces IPC,
-  -- since even back-to-back ALU instructions cause multi-cycle stalls.
+  -- Without bypass paths the ALU always reads from the register file. Every RAW
+  -- hazard must therefore be resolved by stalling: the instruction waits in D
+  -- until the producing instruction has left W. This is simpler, but slow: an
+  -- instruction that uses the result of the one before it waits three cycles.
   -- ==========================================================================
   gen_no_fwd : if not FORWARDING_ENABLE generate
     signal lwStallD_b  : boolean;
@@ -164,39 +184,32 @@ begin
     ForwardBE <= "00";
 
     -- ---- Load-use stall -------------------------------------------------
-    -- Same check as in the forwarding-enabled case: a load in E will only
-    -- have its data ready in W. If D reads that register, one stall cycle
-    -- is needed. (In no-forwarding mode this is technically a subset of
-    -- the RAW stall below, but keeping it explicit mirrors the textbook
-    -- decomposition and makes the intent clear.)
+    -- Same check as in the forwarding-enabled case. In this mode it is a subset
+    -- of the RAW stall below (a load in E also has RegWriteE='1'), so it changes
+    -- nothing; it is kept to mirror the textbook decomposition.
     lwStallD_b <= (ResultSrcEb0 = '1') and
                   ((Rs1D = RdE and not is_zero(Rs1D)) or
                    (Rs2D = RdE and not is_zero(Rs2D)));
 
     -- ---- General RAW stall ----------------------------------------------
-    -- Issue: without forwarding, if the instruction in D reads a source
-    -- register (Rs1D or Rs2D) that matches the destination of ANY in-flight
-    -- instruction (E, M, or W) that has not yet written back, the register
-    -- file still holds the old value.
+    -- Issue: the instruction in D reads a register (Rs1D or Rs2D) that an
+    -- instruction in E, M, or W is going to write.
     --
-    -- Solution: stall F and D (and flush E) until the producer reaches W
-    -- and commits the new value.
+    -- Solution: keep it in D, and send bubbles to E, until none of the three
+    -- matches any more.
     --
-    -- Critical guards that prevent *false* stalls:
+    -- The W term is not strictly necessary: the register file has a bypass, so
+    -- an instruction in D already reads the value that W writes in this cycle.
+    -- It is kept so that this mode does not depend on the bypass; it costs one
+    -- cycle per hazard.
     --
-    --   * RegWriteE/M/W = '1':
-    --     Some instruction encodings place a non-zero value in the Rd field
-    --     even though they do NOT actually write a register -- stores
-    --     (S-type) and branches (B-type) reuse those bits for the immediate.
-    --     Without checking the RegWrite control signal, those would appear
-    --     to be producers, causing unnecessary stalls on non-existent
-    --     dependencies.
+    -- Guards that prevent stalls for instructions that write no register:
     --
-    --   * not is_zero(RdE/M/W):
-    --     Register x0 is hardwired to zero in RISC-V. No instruction can
-    --     change it, so a "write to x0" is effectively discarded. We must
-    --     exclude it to avoid stalling on instructions that specify x0 as
-    --     their destination (e.g., BEQ which encodes Rd=0).
+    --   * RegWriteE/M/W = '1': stores and branches have no rd. They have
+    --     immediate bits in that field, which can look like a register number.
+    --
+    --   * not is_zero(RdE/M/W): a write to x0 is ignored, for example by
+    --     "jal x0, ..." (the j pseudo-instruction) and by nop.
     rawStallD_b <=
       ((Rs1D = RdE or Rs2D = RdE) and RegWriteE = '1' and not is_zero(RdE)) or
       ((Rs1D = RdM or Rs2D = RdM) and RegWriteM = '1' and not is_zero(RdM)) or
@@ -209,36 +222,40 @@ begin
   -- Common stall / flush outputs (identical for both modes)
   -- ==========================================================================
 
-  -- StallF / StallD: freeze the PC and the F/D pipeline register so the
-  -- same instruction remains in D until the data hazard clears.
+  -- StallF / StallD: keep the PC, and the instruction in D, until the data hazard
+  -- is over. The instruction word itself is not in a flip-flop of the datapath
+  -- but in the output register of the IMEM; imem_en (fetch_stage) holds it.
   --
   -- Interaction with taken branches:
-  -- Issue: if a taken branch (PCSrcE='1') coincides with a data stall,
-  -- blindly asserting Stall would freeze F/D on the *wrong-path*
-  -- instruction. The branch wants to redirect F to the target, but the
-  -- stall prevents F from updating -- the pipe would loop forever on the
-  -- stale instruction.
-  -- Solution: the "and not PCSrcE" term releases the stall whenever a
-  -- branch redirects the PC, allowing F to fetch the correct target.
+  -- Issue: in stall-only mode a JAL/JALR in E can cause both a data stall (it
+  -- writes a register that the wrong-path instruction in D reads) and a
+  -- redirect (PCSrcE='1') in the same cycle. The redirect must win.
+  -- Solution: the "and not PCSrcE" term releases both stalls.
+  --   * StallF: without it the PC would keep its value and the jump would be
+  --     lost.
+  --   * StallD: without it the wrong-path instruction would stay in D. FlushD
+  --     clears the PC registers of D, but not the instruction itself: that is
+  --     held by the IMEM output register, which is only replaced or masked
+  --     (imem_en, flush_d_hold) when StallD='0'.
   StallF <= stallD_i and not PCSrcE;
   StallD <= stallD_i and not PCSrcE;
 
-  -- FlushD: when a branch/jump resolves as taken in E, the instruction
-  -- currently sitting in D was fetched speculatively from the fall-through
-  -- path. It must be killed (replaced with a bubble / NOP) so it does not
-  -- execute and corrupt architectural state.
-  -- When PCSrcE='1', FlushD is already '1', which means the F/D register
-  -- will be cleared regardless of StallD. The 'and not PCSrcE' on StallD is
-  -- therefore not strictly required for correctness -- flush wins over stall,
-  -- so even if StallD were asserted simultaneously with FlushD, the register
-  -- would still be flushed to a bubble.
+  -- When a branch/jump resolves as taken in E, the two younger instructions were
+  -- fetched from the fall-through path and must not execute. One is in D and the
+  -- other in F. At the next clock edge they would enter E and D, so the
+  -- registers of those two stages are cleared instead.
+
+  -- FlushD: kills the wrong-path instruction that is in F now. D receives a
+  -- bubble instead of it.
   FlushD <= PCSrcE;
 
-  -- FlushE: insert a bubble into E in two independent situations:
-  --   1. Data stall -- D is frozen so the instruction already in E must not
-  --      be executed a second time; a NOP replaces it.
-  --   2. Taken branch -- the instruction that entered E from the wrong
-  --      path must be squashed to prevent incorrect side effects.
+  -- FlushE: E receives a bubble instead of the instruction that is in D, in two
+  -- independent situations:
+  --   1. Data stall -- the instruction in D must wait. Without the bubble it
+  --      would enter E now, with an operand that is not ready, and once more
+  --      when the stall ends. The instruction that is in E now is not affected:
+  --      it moves on to M.
+  --   2. Taken branch -- the instruction in D is on the wrong path.
   FlushE <= stallD_i or PCSrcE;
 
 end architecture rtl;

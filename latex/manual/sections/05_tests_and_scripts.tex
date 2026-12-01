@@ -148,23 +148,68 @@ and the injection becomes a no-op (a warning is printed).
   \label{fig:digitaljs-top}
 \end{figure}
 
-\subsection{Trace output (optional)}
-Both the GHDL-driven scripts and the Vivado documentation describe an optional
-per-instruction trace that prints decoded assembly and key control selections
-grouped by stage. This is designed as a teaching aid: it links what the program
-is doing (assembly) to what the controller and hazard logic are doing (mux and
-enable choices).
+\subsection{Pipeline trace (optional)}
+\label{sec:pipeline-trace}
+With \texttt{--trace} the testbench prints what is in every pipeline stage, in
+every clock cycle. It links what the program does (assembly) to what the
+controller and the hazard unit do. The small program
+\texttt{tests/isa/pipeline\_demo.S} shows each hazard mechanism once; cycles 3
+to 8 of its trace are:
+\lstinputlisting[style=minrv,firstline=39,lastline=85]{../common/sample_output/pipeline_demo_trace.txt}
 
-When the hazard unit takes action (stall/flush/forward), the trace prints an
-additional \texttt{HAZARD:} line showing stall/flush decisions plus the
-forwarding-source selects for the E-stage operands:
-\begin{lstlisting}[style=minrv]
-HAZARD: StallF=stall StallD=stall FlushD=keep FlushE=flush FwdA=rf FwdB=rf
-\end{lstlisting}
-\noindent
-\texttt{FwdA/FwdB} select \texttt{rf} (regfile), \texttt{M} (Memory stage), or
-\texttt{W} (Writeback stage). The hazard line is only printed when something is
-asserted or forwarded.
+\paragraph{How to read a block}
+\begin{itemize}[leftmargin=*]
+  \item A block is one clock cycle, and each line one stage, so each line shows
+  another instruction. The oldest one is in \texttt{WB}. To follow one
+  instruction, go from block to block: it moves down one line per cycle, unless
+  it stalls.
+  \item \texttt{[---]} is a bubble, an empty slot that does nothing.
+  \item \texttt{FETCH} shows only the address. IMEM is a synchronous memory, so
+  the instruction appears in Decode one cycle later.
+  \item The load data is not on the \texttt{MEM} line, but on the \texttt{WB} line
+  of the next cycle, for the same reason.
+  \item Branches show \texttt{ALUControl=sub}, but the ALU result is not used:
+  \texttt{branch\_unit} compares the operands. \texttt{Zero=taken} means that the
+  branch condition is true.
+\end{itemize}
+
+\paragraph{The \texttt{HAZARD} lines}
+Each line is one decision, about the instruction that it names:
+\begin{itemize}[leftmargin=*]
+  \item \texttt{EXEC \ldots: FwdA=M FwdB=W}: forwarding for the instruction in
+  Execute. \texttt{FwdA} is the \texttt{rs1} operand and \texttt{FwdB} the
+  \texttt{rs2} operand, taken from the Memory or the Writeback stage.
+  \texttt{(unused)} marks an operand that the instruction does not read: the
+  field holds immediate bits that look like a register number. This is harmless.
+  \item \texttt{DECODE \ldots: StallF StallD FlushE}: the instruction in Decode
+  waits for an operand, the PC waits with it, and Execute receives a bubble.
+  \item \texttt{EXEC \ldots: FlushD FlushE}: the instruction in Execute is a taken
+  branch or a jump; bubbles replace the two wrong-path instructions in Decode and
+  Fetch.
+\end{itemize}
+
+\paragraph{What the cycles show}
+In cycle~3, \texttt{addi x5} takes \texttt{x5} from \texttt{lui} in Memory
+(forwarding). In cycle~4, \texttt{addi x7} in Decode needs the result of the load
+in Execute. If it moved on, it would be in Execute while the load is only
+presenting its address, so it waits one cycle; in cycle~6 the loaded value is
+forwarded from Writeback. In cycle~7 the branch is taken: the two instructions
+behind it are replaced by bubbles, and the next useful instruction reaches
+Execute three cycles after the branch instead of one.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Extra cycles & Forwarding & Stall-only \\
+\midrule
+Result used by the next instruction (not a load) & 0 & 3 \\
+Loaded value used by the next instruction & 1 & 3 \\
+Taken branch, \texttt{jal}, \texttt{jalr} & 2 & 2 \\
+Branch that is not taken & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection{Authoring new tests}
 New tests can be written as assembly (\texttt{.S}) or freestanding C
@@ -273,19 +318,18 @@ Case & MinRV32 & Spike \\
 Misaligned load/store & Ignores the low address bits (a word uses the aligned
 word, a halfword uses address bit~1): \texttt{lw} from \texttt{0x2000\_0109}
 reads \texttt{0x2000\_0108}. & Misaligned exception \\
-Outside the memory windows & Wraps the address into the 8\,KiB array
-(\texttt{0x2000\_2000} reads \texttt{0x2000\_0000}). Loads below
-\texttt{0x2000\_0000} read IMEM; stores always write DMEM. & Access fault \\
+Outside the memory windows & Loads wrap the address into the 8\,KiB array
+(\texttt{0x2000\_2000} reads \texttt{0x2000\_0000}), and loads below
+\texttt{0x2000\_0000} read IMEM. Stores outside DMEM are ignored. & Access fault \\
 \texttt{ecall}, \texttt{ebreak}, undecoded & No-op & Exception \\
 \bottomrule
 \end{tabularx}
 \end{center}
 CSR instructions do not assemble with \texttt{-march=rv32i}, so they cannot
-reach either simulator. \texttt{gen\_golden.sh} does not detect a trap: the
-trap loop at PC \texttt{0x0} looks like the final self-loop, so the script
-reads whatever the signature window holds at that point, often zeros. In
-\texttt{build/golden/<name>.spike.log} the two PC values are an address in
-\texttt{0x8000\_xxxx} after a normal run and \texttt{0x00000000} after a trap.
+reach either simulator. \texttt{gen\_golden.sh} detects a trap from the final
+PC, which is an address in \texttt{0x8000\_xxxx} after a normal run and
+\texttt{0x00000000} after a trap. It then stops with an error and writes no
+signature.
 
 \subsection{Running a program on Spike by hand}
 \label{sec:spike-manual}
@@ -409,7 +453,7 @@ show.
   \item \texttt{check\_goldens.sh}: run \texttt{gen\_golden.sh --check} for every test with a \texttt{.sig} file (match/differ summary).
   \item \texttt{run\_tests.sh}: iterate over all tests with \texttt{.sig} files for regression runs (optional \texttt{--trace} / \texttt{--verbose}).
   \item \texttt{health\_check.sh}: run every step of the flow in a copy of the repository and report pass/fail for each step (Section~\ref{sec:health-check}).
-  \item \texttt{clean.sh}: remove build and simulator artifacts (\texttt{build/}, \texttt{tmp/} if present, and any \texttt{work-obj*.cf}/\texttt{e\string~*} leftovers).
+  \item \texttt{clean.sh}: remove build and simulator artifacts (\texttt{build/}, and any \texttt{work-obj*.cf}/\texttt{e\string~*} leftovers).
   \item \texttt{bin\_to\_hex.py}: convert raw little-endian binaries into newline-delimited 32-bit hex words (advanced: \texttt{--word-bytes}).
   \item \texttt{run\_unit\_tb.sh}: build and run a single unit-level testbench from \texttt{sim/unit/} (e.g.\ \texttt{alu}, \texttt{regfile}). Accepts \texttt{--fst}/\texttt{--vcd}/\texttt{--wave} for waveform dumps.
   \item \texttt{run\_unit\_tests.sh}: batch driver that iterates over every \texttt{sim/unit/tb\_*.vhd} testbench and calls \texttt{run\_unit\_tb.sh} for each one (pass/fail summary at the end).

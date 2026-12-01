@@ -32,7 +32,7 @@ Builds and runs a single ISA test (assembly `.S` or C `.c`) using GHDL.
 - Compares the signature written by the DUT to `tests/isa/<name>.sig`, failing fast on mismatches.
 - Adjustable knobs: `GHDL` (binary path), `GHDL_STD` (e.g., `--std=08`), `MAX_CYCLES` (simulation runtime budget), and `FORWARDING_ENABLE` (set to `false` to force stall-only hazards) can be overridden via the environment. Use `VERBOSE=1` (or `--verbose`) to echo the underlying GHDL commands.
 - GHDL work libraries/elaboration binaries are written under `build/ghdl/` by default (override with `GHDL_WORKDIR`) to keep the repo root clean and to avoid collisions when running multiple tests in parallel.
-- Optional flags: `--trace` prints per-instruction decode/control traces (including hazard stall/flush/forward decisions when they occur); `--fst`/`--vcd`/`--wave` dumps waveforms under `build/waves/`.
+- Optional flags: `--trace` prints the [pipeline trace](pipeline_trace.md); `--fst`/`--vcd`/`--wave` dumps waveforms under `build/waves/`.
 - When authoring a new test, generate its `tests/isa/<name>.sig` with [`gen_golden.sh`](#gen_goldensh) (Spike) before rerunning for regressions.
 
 Usage:
@@ -102,6 +102,19 @@ Usage:
 
 Set `MAX_CYCLES`, `GHDL`, or `GHDL_STD` beforehand if all runs should share the same overrides.
 
+## `run_riscv_tests.sh`
+
+Runs the official `rv32ui` programs of riscv-tests (git submodule `third_party/riscv-tests`) on the core and checks that each of them reports a pass.
+
+- Uses the environment in `tests/riscv-tests/riscv_test.h`; the programs themselves are unchanged.
+- Two tests are expected to fail and reported as `XFAIL` (see [Official RISC-V tests](riscv_tests.md)).
+- Honors `FORWARDING_ENABLE`, `MAX_CYCLES`, `GHDL` and the toolchain variables of `build_prog.sh`.
+
+```sh
+./scripts/run_riscv_tests.sh
+./scripts/run_riscv_tests.sh add lw
+```
+
 ## `gen_golden.sh`
 
 Generates the golden signature of a test with the Spike ISA simulator.
@@ -135,7 +148,7 @@ Batch driver that runs `gen_golden.sh --check` for every test with a `.sig` file
 
 Removes build/test artifacts to return the tree to a pristine state.
 
-- Deletes the `build/` directory, the `tmp/` directory (if present), the `work-obj*.cf` cache produced by GHDL, and any GHDL elaboration executables matching `e~*` in the repo root.
+- Deletes the `build/` directory, the `work-obj*.cf` cache produced by GHDL, and any GHDL elaboration executables matching `e~*` in the repo root.
 - Safe to run repeatedly; it reports "Nothing to clean." when no targets are found.
 
 Usage:
@@ -168,8 +181,10 @@ The steps, in run order:
 | `golden` | `check_goldens.sh` |
 | `schematic` | `gen_schematic.sh --all` |
 | `digitaljs` | `gen_schematic.sh --digitaljs alu`, and `gen_schematic.sh --digitaljs` with `--mem-init` for `top` with the `full_core` program, then checks that the memories were loaded |
+| `riscv-tests` | `run_riscv_tests.sh` in both hazard modes |
+| `digitaljs-sim` | `run_digitaljs.sh`: simulates the DigitalJS circuit of the core with three programs |
 | `vivado-sim` | `vivado_project.tcl` for the first board, then an XSim simulation that must print `TEST PASSED` |
-| `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
+| `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup or hold timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
 | `latex` | `make -C latex pdf` |
 | `clean` | `clean.sh`, then checks that `build/` was removed |
 
@@ -257,11 +272,8 @@ out of reset into normal operation.
 
 ### Memory initialization for DigitalJS
 
-Yosys synthesis excludes the `synthesis translate_off` blocks in
-`mem_init_pkg.vhd`, so the `init_mem()` file-I/O call is never executed
-during synthesis.  Every `$mem`/`$mem_v2` cell in the netlist ends up
-with an all-'x' INIT parameter, which DigitalJS treats as all-zeros at
-simulation start.
+The schematic flow elaborates the RTL with the default, empty init file
+names, so the memories in the netlist contain only zeros.
 
 The `--mem-init <module>=<hex-file>` flag (repeatable) patches the INIT
 parameter of the named module's memory cell with the real firmware content
@@ -334,6 +346,20 @@ Outputs land under `build/schematics/` by default:
 the full install list; the schematic tools specifically need Yosys,
 yosys-plugin-ghdl, Graphviz, netlistsvg, and optionally yosys2digitaljs.
 
+## `run_digitaljs.sh`
+
+Simulates the DigitalJS circuit of `top` in the terminal, without the web page.
+
+- For each test (default: `addi_only`, `lui_auipc`, `load_store`), generates `build/digitaljs/<test>/top.digitaljs.json` with the program loaded, runs it with the `digitaljs` engine (`scripts/digitaljs_sim.js`), and compares the signature with `tests/isa/<test>.sig`.
+- Uses the same circuit file that you upload to the web page, so it checks the whole path from VHDL to DigitalJS.
+- The engine is slow: assembly tests take seconds, C tests take minutes. `DJS_CYCLES` sets the number of clock cycles (default 150).
+- Needs the `digitaljs` npm module (`npm install -g digitaljs`). `DJS_NODE_PATH` selects a directory other than the global one.
+
+```sh
+./scripts/run_digitaljs.sh
+./scripts/run_digitaljs.sh branch_jump
+```
+
 ## `mem_init_inject.py`
 
 Post-processing helper that patches a Yosys JSON netlist so DigitalJS
@@ -368,7 +394,7 @@ Each `--module` / `--hex` pair must appear together and in order.
 
 Shared helper sourced by `run_test.sh` and `run_unit_tb.sh` to provide ordered VHDL compile lists.
 
-- Defines `VHDL_RTL_SOURCES` (packages first, leaf modules, stage wrappers, decoders, controller/datapath, memories, top) and `VHDL_SIM_SOURCES` (trace wrappers + testbench).
+- Defines `VHDL_RTL_SOURCES` (packages first, leaf modules, stage wrappers, decoders, controller/datapath, memories, top) and `VHDL_SIM_SOURCES` (trace wrapper + testbench).
 - Uses an include guard (`__MINRV32_VHDL_SOURCES_SH_LOADED`) so it can be safely sourced multiple times.
 - Keeps the GHDL analysis order in one place: adding/removing RTL files only requires updating this file, not every script.
 

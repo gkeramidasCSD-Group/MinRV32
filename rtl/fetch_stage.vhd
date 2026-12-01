@@ -89,8 +89,9 @@ begin
   pc_f       <= pc_i;
   pc_plus4_f <= pc_plus4_i;
 
-  -- BRAM read-enable: deasserting keeps the BRAM output register stable
-  -- during decode stalls, matching the original pipeline register hold.
+  -- BRAM read-enable. The BRAM output register is the F->D register of the
+  -- instruction word: without a read it keeps the instruction that is stalled in
+  -- Decode. It follows StallD, like the other F->D registers.
   imem_en <= '1' when rst = '0' and StallD = '0' else '0';
 
 end architecture rtl;

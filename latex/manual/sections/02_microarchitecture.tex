@@ -124,108 +124,147 @@ A reusable \texttt{pipe\_reg} entity (generic \texttt{WIDTH}, ports for
 \texttt{clk/rst/flush/stall/d/q}) implements all explicit pipeline registers.
 
 \subsection{Hazard unit operation}
-The hazard unit resolves the three hazard classes of a 5-stage pipeline. A
-single elaboration-time generic, \texttt{FORWARDING\_ENABLE}, selects one of
-two mutually exclusive bodies through an \texttt{if \ldots generate}. The
-stall and flush \emph{outputs} (\texttt{StallF}, \texttt{StallD},
-\texttt{FlushD}, \texttt{FlushE}) are produced by shared logic that is
-identical in both modes; only the internal stall condition
-(\texttt{stallD\_i}) and the forwarding muxes differ between them. The goal of
-this subsection is to explain \emph{why each condition is required}, not merely
-what it computes.
+\label{sec:hazard-unit}
+A hazard is a situation in which the next instruction cannot simply move on. A
+pipeline can have three kinds. \emph{Structural} hazards, where two instructions
+need the same hardware in the same cycle, cannot occur here: instruction fetch
+and data accesses have separate memory ports, and the register file has two read
+ports and one write port. \emph{Data} hazards, where a result is not in the
+register file yet, are resolved by forwarding, or by a stall when the value does
+not exist yet. \emph{Control} hazards are resolved by fetching the instruction at
+\texttt{PC+4} and flushing it when a branch or jump goes somewhere else.
 
-\subsubsection{Forwarding-enabled mode}
-The operand-forwarding muxes choose, for the instruction in Execute, where each
-ALU input comes from:
+The hazard unit is combinational. It looks at the instructions in D, E, M and W in
+the current cycle and decides what happens at the next clock edge:
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Output & Effect \\
+\midrule
+\texttt{ForwardAE}, \texttt{ForwardBE} & select where the operands of the instruction in E come from \\
+\texttt{StallF} & the PC keeps its value \\
+\texttt{StallD} & the instruction in D stays there \\
+\texttt{FlushD} & a bubble enters D, instead of the instruction in F \\
+\texttt{FlushE} & a bubble enters E, instead of the instruction in D \\
+\bottomrule
+\end{tabular}
+\end{center}
+The generic \texttt{FORWARDING\_ENABLE} selects one of two modes at elaboration
+time. They differ in the forwarding selects and in the internal stall condition
+\texttt{stallD\_i}. Section~\ref{sec:pipeline-trace} shows the unit at work in a
+running program.
 
+\subsubsection{Forwarding mode}
+The operand muxes choose, for the instruction in Execute, where each operand comes
+from:
 \begin{center}
 \begin{tabular}{@{}llp{0.52\textwidth}@{}}
 \toprule
 Select & Source & Asserted when \\
 \midrule
-\texttt{"00"} & register file & no hazard, or source is \texttt{x0} (default) \\
+\texttt{"00"} & register file & no match, or the source is \texttt{x0} (default) \\
 \texttt{"10"} & \texttt{ALUResultM} & \texttt{RsxE=RdM} and \texttt{RegWriteM='1'} and \texttt{MemReadM='0'} and \texttt{RsxE/=x0} \\
 \texttt{"01"} & \texttt{ResultW}    & \texttt{RsxE=RdW} and \texttt{RegWriteW='1'} and \texttt{RsxE/=x0} \\
 \bottomrule
 \end{tabular}
 \end{center}
-
 \begin{itemize}[leftmargin=*]
-  \item \textbf{M before W priority.} When the same register is in flight in
-  both M and W, the copy in M is the newer write and must win; the
-  \texttt{if/elsif} order encodes this.
-  \item \textbf{\texttt{MemReadM='0'} on the M path.} A load in M holds only the
-  computed \emph{address} in \texttt{ALUResultM}, not its data; forwarding it
-  would corrupt the operand. Loads are instead covered by the load-use stall,
-  after which the value forwards safely from W. The W path needs no such guard,
-  because W always carries the final committed value.
-  \item \textbf{\texttt{RsxE/=x0}.} \texttt{x0} is hardwired to zero and is
-  never a real dependency.
+  \item \textbf{M before W.} When instructions in M and in W write the same
+  register, the one in M is the newer one, so its value must win.
+  \item \textbf{Loads in M.} \texttt{ALUResultM} of a load is the memory address.
+  \texttt{MemReadM='0'} excludes it. The load-use stall already keeps a dependent
+  instruction out of E while the load is in M, so the guard never decides; it
+  makes the condition correct on its own.
+  \item \textbf{Jumps in M.} \texttt{ALUResultM} of a \texttt{JAL}/\texttt{JALR} is
+  the jump target, not the link address. No guard is needed: the two instructions
+  behind a jump are flushed, so E holds a bubble while the jump is in M and in W.
+  \item \textbf{\texttt{RegWrite} and \texttt{x0}.} Stores and branches have
+  immediate bits in the \texttt{rd} field, and a write to \texttt{x0} is ignored;
+  neither may be forwarded.
 \end{itemize}
 
-The remaining data hazard is the \emph{load-use} case: a load in E
-(\texttt{ResultSrcEb0='1'}) produces its result only at the end of M, too late
-to forward into the dependent instruction already in E. The unit stalls F and D
-for one cycle and bubbles E; one cycle later the load is in W and forwards
-normally:
-
+\paragraph{Load-use stall}
+A load presents its address to the data memory in M, and the data comes out in W.
+The next instruction would be in E one cycle too early:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Cycle & $n$ & $n+1$ & $n+2$ \\
+\midrule
+load & E & M & \textbf{W} (data here) \\
+next instruction, without a stall & D & \textbf{E} (needed here) & M \\
+next instruction, with the stall & D & D & \textbf{E} (forwarded from W) \\
+\bottomrule
+\end{tabular}
+\end{center}
+So it stays in D for one cycle, and E receives a bubble:
 \begin{lstlisting}[style=minrv]
 stallD_i = ResultSrcEb0='1'
            and ( (Rs1D=RdE and Rs1D/=x0) or (Rs2D=RdE and Rs2D/=x0) )
 \end{lstlisting}
 
-\noindent The \texttt{/=x0} guards suppress a false stall when the consumer
-reads \texttt{x0}.
+\paragraph{Register fields that are not registers}
+The unit compares the instruction bits where \texttt{rs1} and \texttt{rs2} would
+be, also for instructions that do not have them. Immediate bits there can match a
+register number by chance. This never gives a wrong result: a forwarded value that
+is not used is ignored by the operand muxes, and a stall that was not needed only
+costs a cycle.
 
 \subsubsection{Stall-only mode}
 For debugging and for demonstrating why forwarding matters, the unit can be
 elaborated with \texttt{FORWARDING\_ENABLE=false}; the test scripts expose this.
-The forwarding muxes are tied to \texttt{"00"} (the ALU always reads the
-register file), so every RAW dependency must be resolved by stalling until the
-producer writes back in W. \texttt{stallD\_i} becomes the OR of the load-use
-term above and a generic RAW term:
-
+The operand muxes are tied to \texttt{"00"} (register file), so every data hazard
+is resolved by waiting in D. \texttt{stallD\_i} is the OR of the load-use term,
+which is a subset here, and a generic RAW (read-after-write) term:
 \begin{lstlisting}[style=minrv]
 rawStallD_b = (Rs1D=RdE or Rs2D=RdE) and RegWriteE='1' and RdE/=x0
            or (Rs1D=RdM or Rs2D=RdM) and RegWriteM='1' and RdM/=x0
            or (Rs1D=RdW or Rs2D=RdW) and RegWriteW='1' and RdW/=x0
 \end{lstlisting}
-
 \begin{itemize}[leftmargin=*]
-  \item \textbf{\texttt{RegWrite*='1'}.} Stores and branches reuse the \texttt{Rd}
-  bit-field for immediate bits, so a non-zero \texttt{Rd} does not imply a
-  register write. Gating on the real control signal avoids stalling on
-  non-existent dependencies.
-  \item \textbf{\texttt{Rd*/=x0}.} A write to \texttt{x0} is discarded by the
-  ISA, so an instruction whose destination is \texttt{x0} is not a producer.
+  \item An instruction that uses the result of the one before it waits three
+  cycles: while the producer is in E, in M, and in W.
+  \item The W term is not strictly necessary, because the register file bypass
+  already delivers the value that W writes in the same cycle. It is kept so that
+  this mode does not depend on the bypass, and costs one cycle per hazard.
+  \item \textbf{\texttt{RegWrite*='1'} and \texttt{Rd*/=x0}.} Stores and branches
+  have immediate bits in the \texttt{rd} field, and a write to \texttt{x0} is
+  ignored, so nothing has to wait for them.
 \end{itemize}
 
-\subsubsection{Shared stall and flush outputs}
+\subsubsection{Stall and flush outputs}
 \begin{lstlisting}[style=minrv]
 StallF = stallD_i and not PCSrcE
 StallD = stallD_i and not PCSrcE
 FlushD = PCSrcE
 FlushE = stallD_i or PCSrcE
 \end{lstlisting}
-
 \begin{itemize}[leftmargin=*]
-  \item \texttt{StallF}/\texttt{StallD} freeze the PC and the F/D register so the
-  dependent instruction stays in D until the hazard clears.
-  \item \texttt{FlushD=PCSrcE} kills the speculatively fetched instruction in D
-  when a branch or jump resolves taken in E.
-  \item \texttt{FlushE} bubbles E for either reason: a data stall has frozen D
-  (the instruction in E must not re-execute), or a taken branch must squash its
-  wrong-path successor in E.
-  \item \textbf{The \texttt{and not PCSrcE} guard.} When a taken branch coincides
-  with a data stall the PC must still redirect. \texttt{StallF} is the only gate
-  on the PC update -- there is no flush on the PC -- so the guard is
-  \emph{required} on \texttt{StallF}; without it the PC freezes and the core
-  re-fetches the wrong-path instruction indefinitely. On \texttt{StallD} the
-  guard is \emph{redundant}: \texttt{FlushD=PCSrcE} already clears the F/D
-  register, and \texttt{pipe\_reg} prioritises flush over stall
-  (\texttt{rst/flush > stall > load}), so the register bubbles regardless of
-  \texttt{StallD}; it is kept only for symmetry. In forwarding mode
-  \texttt{stallD\_i} (a load in E) and \texttt{PCSrcE} (a taken branch/jump in E)
-  are mutually exclusive, so the guard only ever fires in stall-only mode, where
-  a \texttt{JAL}/\texttt{JALR} both writes \texttt{rd} and sets \texttt{PCSrcE}.
+  \item \textbf{Data stall.} \texttt{StallF} keeps the PC and \texttt{StallD} the
+  instruction in D; its word is in the IMEM output register, which
+  \texttt{imem\_en} holds. \texttt{FlushE} is needed as well: without the bubble,
+  the waiting instruction would enter E now, with an operand that is not ready, and
+  once more when the stall ends. The instruction that is in E moves on to M.
+  \item \textbf{Taken branch or jump.} When it resolves in E, the two younger
+  instructions, in D and in F, are on the wrong path. At the next clock edge they
+  would enter E and D, so those stages receive bubbles: \texttt{FlushE} kills the
+  instruction that is in D, and \texttt{FlushD} the one that is in F. This costs two
+  cycles.
+  \item \textbf{How the bubbles are made.} \texttt{FlushE} clears the
+  D$\rightarrow$E registers, so all control signals are zero. \texttt{FlushD}
+  clears \texttt{PCD} and \texttt{PCPlus4D}, and \texttt{flush\_d\_hold} replaces
+  the instruction word by a NOP in the next cycle, because the IMEM output register
+  holds the wrong-path instruction by then.
+  \item \textbf{The \texttt{and not PCSrcE} guards.} In stall-only mode, a
+  \texttt{JAL}/\texttt{JALR} in E can ask for both a redirect and a data stall: it
+  writes a register that the wrong-path instruction in D reads. The redirect must
+  win, so both guards are required. Without the one on \texttt{StallF}, the PC
+  would keep its value and the jump would be lost. Without the one on
+  \texttt{StallD}, the wrong-path instruction would stay in D and execute:
+  \texttt{FlushD} does not remove it, because \texttt{imem\_en} and
+  \texttt{flush\_d\_hold} act only when \texttt{StallD='0'}. In forwarding mode the
+  two cannot coincide, because a stall needs a load in E and a redirect a branch or
+  jump in E.
 \end{itemize}

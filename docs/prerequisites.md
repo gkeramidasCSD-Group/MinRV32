@@ -30,6 +30,7 @@ You need only the tools for the steps you want to run. The steps follow the
 | Yosys, the Yosys GHDL plugin, Node.js, netlistsvg | Synthesis tool, its VHDL reader, JavaScript runtime, schematic drawer | `gen_schematic.sh` | Optional: schematics |
 | Graphviz (`dot`) | Graph drawer | `gen_schematic.sh --dot` | Optional |
 | yosys2digitaljs | Converts a Yosys netlist for the DigitalJS web simulator | `gen_schematic.sh --digitaljs` | Optional: DigitalJS |
+| digitaljs | The engine of the DigitalJS web simulator, run in the terminal | `run_digitaljs.sh` | Optional: checking the DigitalJS circuit |
 | Spike and `dtc` | RISC-V reference simulator, and the device-tree compiler that Spike runs | `gen_golden.sh`, `check_goldens.sh` | Optional: creating or checking `.sig` files |
 | TeX Live with `latexmk`, and `make` | LaTeX system, and the build tool that runs it | `make -C latex` | Optional: rebuilding the manual PDF |
 | Vivado | AMD FPGA tools | `vivado_project.tcl`, [Vivado instructions](vivado_instructions.md) | Optional: FPGA flow |
@@ -61,7 +62,7 @@ sudo apt install -y gtkwave
 
 ```sh
 sudo apt install -y yosys yosys-plugin-ghdl graphviz nodejs npm
-sudo npm install -g netlistsvg yosys2digitaljs
+sudo npm install -g netlistsvg yosys2digitaljs digitaljs@0.14.2
 ```
 
 ### 2.4 Spike
@@ -150,7 +151,7 @@ Tell `npm` to install global packages under `~/.local`, then install:
 
 ```sh
 npm config set prefix "$HOME/.local"
-npm install -g netlistsvg yosys2digitaljs
+npm install -g netlistsvg yosys2digitaljs digitaljs@0.14.2
 ```
 
 The programs land in `~/.local/bin`.

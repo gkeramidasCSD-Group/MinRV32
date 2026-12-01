@@ -1,20 +1,15 @@
 -- ============================================================================
 -- VHDL Concepts Demonstrated in this file:
 --
---   SIMULATION-ONLY WRAPPER  top_trace adds debug/trace ports without touching
---       the synthesizable top-level (rtl/top.vhd). This keeps FPGA builds
---       clean while still enabling rich waveform inspection in simulation.
+--   EXTERNAL NAMES (VHDL-2008)  `<<signal top_inst.pc : word_t>>` reads a
+--       signal inside another entity instance without adding a port for it.
+--       The path is made of instance labels. External names are for
+--       simulation only; synthesis tools do not support them.
 --
---   STRUCTURAL INTEGRATION  This architecture is mostly wiring: it instantiates
---       the traced core wrapper (riscvpipe_trace) plus IMEM/DMEM models and
---       connects their ports.
---
---   GENERICS for reuse  Memory depths and init files are generics, letting one
---       wrapper support multiple programs/configurations.
---
---   GUARDING META-VALUES  addr_valid() is checked before converting addresses
---       with numeric_std. This avoids issues when X/U/Z appear during reset or
---       when signals are intentionally left uninitialized in early bring-up.
+--   SIMULATION-ONLY WRAPPER  top_trace instantiates the synthesizable rtl/top.vhd
+--       as it is and only adds trace ports around it. The design under test is
+--       therefore exactly the design that Vivado synthesizes, with no second
+--       copy of the wiring that could differ from it.
 -- ============================================================================
 
 library ieee;
@@ -24,8 +19,8 @@ use work.core_pkg.all;
 
 -- ============================================================================
 -- Entity: top_trace
--- Simulation-only top wrapper that exposes basic signals for tracing while
--- keeping rtl/top.vhd synthesizable and unchanged.
+-- Simulation-only wrapper around rtl/top.vhd. It brings internal signals of the
+-- core out to ports, so that the testbench can print the pipeline trace.
 -- ============================================================================
 
 entity top_trace is
@@ -73,131 +68,141 @@ entity top_trace is
     instr_d_dbg     : out std_logic_vector(31 downto 0);
     instr_e_dbg     : out std_logic_vector(31 downto 0);
     instr_m_dbg     : out std_logic_vector(31 downto 0);
-    instr_w_dbg     : out std_logic_vector(31 downto 0)
+    instr_w_dbg     : out std_logic_vector(31 downto 0);
+    -- PC of the instruction in Decode and in Execute.
+    pc_d_dbg        : out std_logic_vector(31 downto 0);
+    pc_e_dbg        : out std_logic_vector(31 downto 0);
+    -- Register write in Writeback.
+    rd_w_dbg        : out std_logic_vector(4 downto 0);
+    result_w_dbg    : out std_logic_vector(31 downto 0);
+    -- '1' while the instruction in Execute is a taken jump or branch to itself
+    -- (the final loop that ends every test program).
+    self_loop_dbg   : out std_logic
   );
 end entity top_trace;
 
 architecture structural of top_trace is
-  signal pc         : word_t;
-  signal instr      : word_t;
-  signal read_data  : word_t;
-  signal imem_data  : word_t;
-  signal dmem_rdata : word_t;
+  signal flush_e : std_logic;
+  signal bubble_d   : std_logic;
+  signal imem_instr : word_t;
+  signal instr_d : word_t;
+  signal instr_e : word_t;
+  signal instr_m : word_t;
+  signal instr_w : word_t;
 
-  -- Internal memory interface nets. These are driven by the core and then
-  -- exposed on the top-level ports for observation.
-  signal dmem_addr_i     : word_t;
-  signal dmem_wdata_i    : word_t;
-  signal dmem_wstrb_i    : std_logic_vector(3 downto 0);
-  signal dmem_write_en_i : std_logic;
-  signal dmem_read_en_i  : std_logic;
-
-  signal imem_en    : std_logic;
-  signal use_imem_w : std_logic := '0';
+  signal pc_e            : word_t;
+  signal branch_target_e : word_t;
+  signal jalr_target_e   : word_t;
+  signal pc_src          : std_logic;
+  signal jalr            : std_logic;
 begin
 
-  -- Expose core memory interface signals on the textbook-style top ports.
-  WriteData <= dmem_wdata_i;
-  DataAdr   <= dmem_addr_i;
-  MemWrite  <= dmem_write_en_i;
-  MemRead   <= dmem_read_en_i;
-  MemWStrb  <= dmem_wstrb_i;
-
-  rvpipe_inst : entity work.riscvpipe_trace
+  -- The design under test: the synthesizable top, unchanged. It must come
+  -- before the external names below, because VHDL elaborates the statements in
+  -- order and an external name must point to something that already exists.
+  top_inst : entity work.top
     generic map (
+      IMEM_WORDS        => IMEM_WORDS,
+      DMEM_WORDS        => DMEM_WORDS,
+      IMEM_INIT_FILE    => IMEM_INIT_FILE,
+      DMEM_INIT_FILE    => DMEM_INIT_FILE,
+      DMEM_BASE_ADDR    => DMEM_BASE_ADDR,
       FORWARDING_ENABLE => FORWARDING_ENABLE
     )
     port map (
-      clk           => clk,
-      rst           => reset,
-      imem_addr     => pc,
-      imem_rdata    => instr,
-      imem_en       => imem_en,
-      dmem_addr     => dmem_addr_i,
-      dmem_wdata    => dmem_wdata_i,
-      dmem_rdata    => read_data,
-      dmem_wstrb    => dmem_wstrb_i,
-      dmem_write_en => dmem_write_en_i,
-      dmem_read_en  => dmem_read_en_i,
-      result_src_dbg   => result_src_dbg,
-      mem_write_dbg    => mem_write_dbg,
-      mem_read_dbg     => mem_read_dbg,
-      pc_src_dbg       => pc_src_dbg,
-      alu_src_dbg      => alu_src_dbg,
-      reg_write_dbg    => reg_write_dbg,
-      jump_dbg         => jump_dbg,
-      jalr_dbg         => jalr_dbg,
-      imm_src_dbg      => imm_src_dbg,
-      alu_control_dbg  => alu_control_dbg,
-      mem_size_dbg     => mem_size_dbg,
-      mem_unsigned_dbg => mem_unsigned_dbg,
-      branch_op_dbg    => branch_op_dbg,
-      src_a_sel_dbg    => src_a_sel_dbg,
-      branch_taken_dbg => branch_taken_dbg,
-      stall_f_dbg      => stall_f_dbg,
-      stall_d_dbg      => stall_d_dbg,
-      flush_d_dbg      => flush_d_dbg,
-      flush_e_dbg      => flush_e_dbg,
-      forward_a_dbg    => forward_a_dbg,
-      forward_b_dbg    => forward_b_dbg,
-      instr_d_dbg      => instr_d_dbg,
-      instr_e_dbg      => instr_e_dbg,
-      instr_m_dbg      => instr_m_dbg,
-      instr_w_dbg      => instr_w_dbg
+      clk       => clk,
+      reset     => reset,
+      WriteData => WriteData,
+      DataAdr   => DataAdr,
+      MemWrite  => MemWrite,
+      MemRead   => MemRead,
+      MemWStrb  => MemWStrb
     );
 
-  PCDbg   <= pc;
-  InstrDbg <= instr;
+  -- ==========================================================================
+  -- Trace ports, read from inside the design with external names.
+  -- ==========================================================================
+  PCDbg            <= <<signal top_inst.pc : word_t>>;
+  InstrDbg         <= <<signal top_inst.instr : word_t>>;
 
-  imem_dp_inst : entity work.imem_dp
-    generic map (
-      WORDS    => IMEM_WORDS,
-      INIT_HEX => IMEM_INIT_FILE
-    )
-    port map (
-      clk     => clk,
-      en_a    => imem_en,
-      addr_a  => pc,
-      rdata_a => instr,
-      en_b    => dmem_read_en_i,
-      addr_b  => dmem_addr_i,
-      rdata_b => imem_data
-    );
+  result_src_dbg   <= <<signal top_inst.rvpipe_inst.ctrl_result_src_wb : ResultSrc_t>>;
+  mem_write_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_mem_write_mem : std_logic>>;
+  mem_read_dbg     <= <<signal top_inst.rvpipe_inst.ctrl_mem_read_mem : std_logic>>;
+  pc_src           <= <<signal top_inst.rvpipe_inst.ctrl_pcsrc_ex : std_logic>>;
+  alu_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_alu_src_b_ex : std_logic>>;
+  reg_write_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_reg_write_wb : std_logic>>;
+  jump_dbg         <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_jump_id : std_logic>>;
+  jalr             <= <<signal top_inst.rvpipe_inst.ctrl_jalr_ex : std_logic>>;
+  imm_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_imm_src_id : ImmSrc_t>>;
+  alu_control_dbg  <= <<signal top_inst.rvpipe_inst.ctrl_alu_control_ex : ALUControl_t>>;
+  mem_size_dbg     <= <<signal top_inst.rvpipe_inst.ctrl_mem_size_mem : std_logic_vector(1 downto 0)>>;
+  mem_unsigned_dbg <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_mem_unsigned_mem : std_logic>>;
+  branch_op_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_branch_op_id : BranchOp_t>>;
+  src_a_sel_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_src_a_sel_ex : SrcASel_t>>;
+  branch_taken_dbg <= <<signal top_inst.rvpipe_inst.branch_taken_ex : std_logic>>;
 
-  dmem_inst : entity work.dmem
-    generic map (
-      WORDS    => DMEM_WORDS,
-      INIT_HEX => DMEM_INIT_FILE
-    )
-    port map (
-      clk   => clk,
-      addr  => dmem_addr_i,
-      wdata => dmem_wdata_i,
-      rdata => dmem_rdata,
-      wstrb => dmem_wstrb_i,
-      write => dmem_write_en_i,
-      read  => dmem_read_en_i
-    );
+  stall_f_dbg      <= <<signal top_inst.rvpipe_inst.haz_stall_if : std_logic>>;
+  stall_d_dbg      <= <<signal top_inst.rvpipe_inst.haz_stall_id : std_logic>>;
+  flush_d_dbg      <= <<signal top_inst.rvpipe_inst.haz_flush_id : std_logic>>;
+  flush_e          <= <<signal top_inst.rvpipe_inst.haz_flush_ex : std_logic>>;
+  forward_a_dbg    <= <<signal top_inst.rvpipe_inst.haz_forward_a_ex : std_logic_vector(1 downto 0)>>;
+  forward_b_dbg    <= <<signal top_inst.rvpipe_inst.haz_forward_b_ex : std_logic_vector(1 downto 0)>>;
 
-  -- Purpose: Register the IMEM-vs-DMEM read select so it aligns with the
-  -- synchronous BRAM outputs that also latch on this clock edge.
-  p_use_imem_w_reg : process(clk)
-  begin
-    if rising_edge(clk) then
-      if reset = '1' then
-        use_imem_w <= '0';
-      elsif addr_valid(dmem_addr_i) then
-        if unsigned(dmem_addr_i) < unsigned(DMEM_BASE_ADDR) then
-          use_imem_w <= '1';
-        else
-          use_imem_w <= '0';
-        end if;
-      else
-        use_imem_w <= '0';
-      end if;
-    end if;
-  end process p_use_imem_w_reg;
+  bubble_d         <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.flush_d_hold : std_logic>>;
+  imem_instr       <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.imem_instr_id : word_t>>;
 
-  read_data <= imem_data when use_imem_w = '1' else dmem_rdata;
+  pc_d_dbg         <= <<signal top_inst.rvpipe_inst.datapath_inst.pc_d_i : word_t>>;
+  rd_w_dbg         <= <<signal top_inst.rvpipe_inst.rd_w : std_logic_vector(4 downto 0)>>;
+  result_w_dbg     <= <<signal top_inst.rvpipe_inst.datapath_inst.wb_result_w_i : word_t>>;
+
+  flush_e_dbg <= flush_e;
+  pc_src_dbg  <= pc_src;
+  -- jump_dbg, jalr_dbg and branch_op_dbg are the Decode values, because the trace
+  -- prints them on the DECODE line.
+  jalr_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_jalr_id : std_logic>>;
+
+  -- ==========================================================================
+  -- Final-loop detection: a taken jump or branch whose target is its own
+  -- address. Nothing can change any more once the core is there, because the
+  -- loop has no other instruction.
+  -- ==========================================================================
+  pc_e            <= <<signal top_inst.rvpipe_inst.datapath_inst.execute_inst.pc_e : word_t>>;
+  branch_target_e <= <<signal top_inst.rvpipe_inst.datapath_inst.branch_target_e_i : word_t>>;
+  jalr_target_e   <= <<signal top_inst.rvpipe_inst.datapath_inst.jalr_target_e_i : word_t>>;
+
+  self_loop_dbg <= '1' when pc_src = '1' and
+                            ((jalr = '0' and branch_target_e = pc_e) or
+                             (jalr = '1' and jalr_target_e = pc_e))
+                   else '0';
+
+  -- ==========================================================================
+  -- Trace-only instruction tracking. The core does not carry the instruction
+  -- word past Decode, so these registers do it here, with the same flush as the
+  -- real D->E pipeline registers. A bubble is marked as zero. In Decode the core
+  -- uses a NOP (addi x0, x0, 0) as the bubble; marking it here keeps it apart from
+  -- a NOP of the program in all later stages.
+  -- ==========================================================================
+  instr_d <= (others => '0') when bubble_d = '1' else imem_instr;
+
+  de_instr_trace_reg : entity work.pipe_reg
+    generic map (WIDTH => 32)
+    port map (clk => clk, rst => reset, flush => flush_e, stall => '0',
+              d => instr_d, q => instr_e);
+
+  em_instr_trace_reg : entity work.pipe_reg
+    generic map (WIDTH => 32)
+    port map (clk => clk, rst => reset, flush => '0', stall => '0',
+              d => instr_e, q => instr_m);
+
+  mw_instr_trace_reg : entity work.pipe_reg
+    generic map (WIDTH => 32)
+    port map (clk => clk, rst => reset, flush => '0', stall => '0',
+              d => instr_m, q => instr_w);
+
+  pc_e_dbg    <= pc_e;
+  instr_d_dbg <= instr_d;
+  instr_e_dbg <= instr_e;
+  instr_m_dbg <= instr_m;
+  instr_w_dbg <= instr_w;
 
 end architecture structural;

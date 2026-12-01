@@ -8,8 +8,8 @@
  * A signature word that holds a raw code/.rodata address therefore differs by
  * 0x8000_0000 (see docs/instruction_tests.md, "code-address differences").
  *
- * .data is placed at its run address (no AT>IMEM), so Spike's ELF loader
- * preloads DMEM the same way build/<name>.data.hex does on the core.
+ * The only difference from link.ld is the IMEM origin. Spike's ELF loader
+ * preloads .data, as build/<name>.data.hex does on the core.
  */
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
@@ -38,6 +38,21 @@ SECTIONS
   /DISCARD/ : {
     *(.note .note.*)
   }
+
+  /* One byte at the start of DMEM. build_prog.sh extracts it together with
+     .data, so that the data image always starts at ORIGIN(DMEM). */
+  .dmem_base : {
+    BYTE(0)
+  } > DMEM
+
+  /* The signature window: tests write their results at this fixed address.
+     .data and .bss come after it, so that no variable shares an address with a
+     result. */
+  .signature (ORIGIN(DMEM) + 0x100) (NOLOAD) : {
+    __signature_start = .;
+    . += 0x100;
+    __signature_end = .;
+  } > DMEM
 
   .data : ALIGN(4) {
     *(.data .data.*)

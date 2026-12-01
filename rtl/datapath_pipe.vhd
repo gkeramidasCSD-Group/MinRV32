@@ -71,7 +71,7 @@ entity datapath_pipe is
     -- Decode outputs for controller/hazard unit.
     opD      : out std_logic_vector(6 downto 0);
     funct3D  : out std_logic_vector(2 downto 0);
-    funct7b5D: out std_logic;
+    funct7D  : out std_logic_vector(6 downto 0);
     ZeroE    : out std_logic;
     -- Hazard unit taps.
     Rs1D : out std_logic_vector(4 downto 0);
@@ -149,7 +149,7 @@ begin
       wb_result_w => wb_result_w_i,
       op_d        => opD,
       funct3_d    => funct3D,
-      funct7b5_d  => funct7b5D,
+      funct7_d    => funct7D,
       rs1_d       => Rs1D,
       rs2_d       => Rs2D,
       rs1_data_d  => rs1_data_d_i,

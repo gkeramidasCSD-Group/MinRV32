@@ -26,10 +26,25 @@ SECTIONS
     *(.note .note.*)
   }
 
+  /* One byte at the start of DMEM. build_prog.sh extracts it together with
+     .data, so that the data image always starts at ORIGIN(DMEM). */
+  .dmem_base : {
+    BYTE(0)
+  } > DMEM
+
+  /* The signature window: tests write their results at this fixed address.
+     .data and .bss come after it, so that no variable shares an address with a
+     result. */
+  .signature (ORIGIN(DMEM) + 0x100) (NOLOAD) : {
+    __signature_start = .;
+    . += 0x100;
+    __signature_end = .;
+  } > DMEM
+
   .data : ALIGN(4) {
     *(.data .data.*)
     *(.sdata .sdata.*)
-  } > DMEM AT>IMEM
+  } > DMEM
 
   .bss (NOLOAD) : ALIGN(4) {
     __bss_start = .;

@@ -28,9 +28,10 @@ The documentation emphasizes a few motivations:
 \end{itemize}
 
 \subsection{A note on address decoding in the simple memories}
-The VHDL \texttt{imem\_dp} and \texttt{dmem} models intentionally do not
+For loads, the VHDL \texttt{imem\_dp} and \texttt{dmem} models intentionally do not
 implement full high-bit address decode; they mask down to the configured depth
-when indexing their arrays. The
+when indexing their arrays. Stores are checked: \texttt{dmem} ignores a store whose
+address is outside the memory, so that a wrong pointer cannot overwrite data. The
 software \emph{still} uses full logical addresses (IMEM at \texttt{0x0000\_xxxx},
 DMEM at \texttt{0x2000\_xxxx}) so that the linker keeps sections separated.
 When integrating into a larger system, you can wrap proper decode logic around
@@ -49,8 +50,9 @@ read-data mux with the synchronous BRAM output timing.
 The provided linker script enforces the memory map:
 \begin{itemize}[leftmargin=*]
   \item \texttt{.text} and \texttt{.rodata} go to IMEM at \texttt{0x0000\_0000} (the PC resets to zero).
-  \item \texttt{.data} (and small-data \texttt{.sdata}) live in DMEM at runtime but are placed \emph{in the ELF load image} so the build can initialize DMEM before releasing reset.
-  \item \texttt{.bss} (and \texttt{.sbss}) are zero-initialized at runtime and do not need hex initialization data.
+  \item \texttt{.data} (and small-data \texttt{.sdata}) live in DMEM. The build extracts them from the ELF into a hex file that initializes DMEM.
+  \item \texttt{.signature} reserves the 256 bytes at \texttt{0x2000\_0100} for test results; \texttt{.data} and \texttt{.bss} come after it.
+  \item \texttt{.bss} (and \texttt{.sbss}) start as zero, because the memory is zero at the start of a simulation and after FPGA configuration, and do not need hex initialization data.
   \item \texttt{\_\_stack\_top} is set to the top of DMEM so freestanding startup code can initialize \texttt{sp}.
   \item \texttt{.note} sections are discarded, and the link stops with an error if \texttt{.text} does not start at \texttt{0x0000\_0000}. Some toolchains, for example the RISC-V GCC that comes with AMD Vitis, add a build-ID note section by default; placed in front of \texttt{.text}, it would move the code away from the address where the IMEM image starts.
 \end{itemize}
@@ -68,8 +70,8 @@ The golden signatures are generated on the Spike ISA simulator
 (Section~\ref{sec:spike-golden}). Spike reserves the low addresses for its debug
 module and boot ROM, so \texttt{link\_spike.ld} places the code at
 \texttt{0x8000\_0000} and keeps DMEM, the stack, and the signature window at
-their MinRV32 addresses. \texttt{.data} is placed at its run address, so Spike's
-ELF loader preloads DMEM as \texttt{<name>.data.hex} does on the core.
+their MinRV32 addresses. This is the only difference from \texttt{link.ld}. Spike's
+ELF loader preloads \texttt{.data} as \texttt{<name>.data.hex} does on the core.
 \texttt{build\_prog.sh} selects it through the \texttt{LINKER\_SCRIPT}
 environment variable. Section~\ref{sec:spike-addr} explains which signature
 values this affects.
@@ -93,37 +95,25 @@ and emits warnings if either exceeds the configured IMEM/DMEM capacity. If you
 change the VHDL memory sizes, set \texttt{IMEM\_BYTES} and \texttt{DMEM\_BYTES}
 in the environment so the warnings match your configuration.
 
-\subsection{Future work: one memory map for the core and Spike}
+\subsection{Design note: one memory map for the core and Spike?}
 \label{sec:future-memmap}
-The two linker scripts exist only because the core's IMEM sits at
-\texttt{0x0}, where Spike has its debug module. Spike does not accept memory
-there. Its other devices (boot ROM at \texttt{0x1000}, CLINT at
-\texttt{0x0200\_0000}, PLIC at \texttt{0x0C00\_0000}, UART at
-\texttt{0x1000\_0000}) do not overlap DMEM at \texttt{0x2000\_0000}. If IMEM
-and the reset PC move to \texttt{0x8000\_0000} (the RAM base also used by
-riscv-tests, riscv-arch-test, QEMU \texttt{virt}, and Sail), one linker script
-serves both. DMEM, the stack, and the signature window do not change. The
-current layout does not affect the golden signatures as long as tests follow
-the code-address rule (Section~\ref{sec:spike-addr}), so this change is not
-needed now. Required changes:
-\begin{enumerate}[leftmargin=*]
-  \item \textbf{Reset PC.} Add a reset-value generic to \texttt{pipe\_reg}
-  (default zero) and a \texttt{RESET\_PC} generic (default
-  \texttt{x"80000000"}) passed down to \texttt{pc\_reg} in
-  \texttt{fetch\_stage}.
-  \item \textbf{Load-path decode.} \texttt{top.vhd} and
-  \texttt{sim/top\_trace.vhd} send a load to IMEM port~B when
-  \texttt{addr < DMEM\_BASE\_ADDR}; test address bit~31 instead (set for
-  IMEM, clear for DMEM), which also needs less logic.
-  \item \textbf{Memories.} No change: \texttt{imem\_dp} and \texttt{dmem} index
-  only the low address bits.
-  \item \textbf{Linker script.} Set \texttt{IMEM ORIGIN = 0x80000000} in
-  \texttt{link.ld} and remove \texttt{AT>IMEM} (nothing copies \texttt{.data}
-  from its load address). Delete \texttt{link\_spike.ld} and the
-  \texttt{LINKER\_SCRIPT} override in \texttt{gen\_golden.sh}.
-  \item \textbf{Documentation.} Update the address tables, remove the
-  code-address rule, and update examples that show PC values.
-\end{enumerate}
-Raw code addresses would then give the same signature on both, and the existing
-\texttt{.sig} files stay valid. The PC would no longer reset to zero. The
-differences in Section~\ref{sec:spike-other} remain.
+The two linker scripts differ only in the origin of IMEM, because Spike has its
+debug module at \texttt{0x0}. Its other devices (boot ROM at \texttt{0x1000},
+CLINT at \texttt{0x0200\_0000}, PLIC at \texttt{0x0C00\_0000}, UART at
+\texttt{0x1000\_0000}) do not overlap DMEM at \texttt{0x2000\_0000}. If IMEM and
+the reset PC move to \texttt{0x8000\_0000}, one linker script serves both. This
+was tried on a copy of the core. The move is not made, because it gains little:
+\begin{itemize}[leftmargin=*]
+  \item All tests pass with unchanged \texttt{.sig} files, and raw code addresses
+  in a signature match Spike, so the code-address rule
+  (Section~\ref{sec:spike-addr}) is no longer needed.
+  \item The other differences in Section~\ref{sec:spike-other} remain.
+  \item The official riscv-tests give the same result with both maps. They need
+  their own environment in any case, because the standard one uses CSRs.
+  \item The PC no longer starts at zero, and the addresses in all tables, traces,
+  and waveforms change.
+\end{itemize}
+The required changes are: a \texttt{RESET\_PC} value for the PC register in
+\texttt{fetch\_stage}; a test of address bit~31 in the load-path decode of
+\texttt{top.vhd}; \texttt{IMEM ORIGIN = 0x80000000} in \texttt{link.ld} (and no
+\texttt{link\_spike.ld}); and the documentation.

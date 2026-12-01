@@ -44,7 +44,7 @@ package body mem_init_pkg is
   --   Called once per memory model (imem_dp, dmem) during VHDL elaboration
   --   to pre-populate the constant/signal that backs the BRAM array.  It
   --   opens a plain-text hex file (one 32-bit word per line, e.g. the .hex
-  --   produced by the linker/objcopy flow), reads up to `words` entries, and
+  --   produced by the linker/objcopy flow), reads at most `words` entries, and
   --   returns an initialized word_mem_t array.  Words beyond the last hex
   --   line remain 0x00000000.
   --
@@ -57,9 +57,13 @@ package body mem_init_pkg is
   --
   -- EMPTY / MISSING FILE:
   --   Passing an empty string skips the open attempt and returns a zeroed
-  --   array (allows instantiation without an init file).  A failed open also
-  --   silently returns zeros, avoiding a fatal elaboration error in
-  --   stand-alone unit tests that do not supply a hex image.
+  --   array (allows instantiation without an init file, for example in
+  --   stand-alone unit tests). A file that is named but cannot be opened, or
+  --   that has more words than the memory, stops elaboration with an error
+  --   (in Vivado this needs the synthesis option -assert, which
+  --   scripts/vivado_project.tcl sets):
+  --   otherwise the result would be a memory without the program, or with
+  --   only a part of it.
 
   impure function init_mem(
     file_name : string;
@@ -78,13 +82,18 @@ package body mem_init_pkg is
 
     file_open(status, f, file_name, read_mode);
     if status /= open_ok then
+      report "init_mem: cannot open '" & file_name & "'" severity failure;
       return mem_v;
     end if;
     while not endfile(f) loop
-      exit when idx >= words;
       readline(f, l);
       if l'length = 0 then          -- skip blank lines
         next;
+      end if;
+      if idx >= words then
+        report "init_mem: '" & file_name & "' has more words than the memory"
+          severity failure;
+        exit;
       end if;
       hread(l, value);              -- parse one 8-digit hex word
       mem_v(idx) := value;

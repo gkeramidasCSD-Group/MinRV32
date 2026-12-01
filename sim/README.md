@@ -10,38 +10,27 @@ start from [docs/microarchitecture.md](../docs/microarchitecture.md) and [docs/t
 
 - `tb_minrv32.vhd` - Integration testbench used by `scripts/run_test.sh`:
   - Preloads instruction/data memories from `*.text.hex` / `*.data.hex` images.
-  - Detects completion by monitoring a DMEM signature window and comparing
-    against a `.sig` file.
-  - Prints an optional per-instruction stage trace when `TRACE_ENABLE=true`
-    (use `./scripts/run_test.sh --trace <name>`).
+  - Runs until the program reaches its final loop (a jump or branch to itself),
+    then compares the DMEM signature window against a `.sig` file. Fails on a
+    mismatch, or when the loop is not reached within `MAX_CYCLES`.
+  - Prints the pipeline trace when `TRACE_ENABLE=true`
+    (use `./scripts/run_test.sh --trace <name>`, see
+    [Reading the pipeline trace](../docs/pipeline_trace.md)).
   - Treats missing input files as warnings by default; set `STRICT_FILES=true`
     to fail fast.
 
-## Trace wrappers (simulation only)
+## Trace wrapper (simulation only)
 
-These wrappers keep the synthesizable RTL unchanged while exposing internal
-signals that are useful for teaching, waveform exploration, and trace printing.
-
-- `top_trace.vhd` - Simulation-only alternative top level:
-  - Instantiates the traced core (`riscvpipe_trace`) plus `imem_dp` (dual-port
-    IMEM) and `dmem` models, matching `rtl/top.vhd`.
-  - Exposes extra debug ports (PC/instruction and grouped control/hazard
-    selections) consumed by the testbench trace printer.
-  - Mirrors the `.rodata` load behavior from `rtl/top.vhd` by serving reads
-    below `DMEM_BASE_ADDR` from instruction memory.
-- `riscvpipe_trace.vhd` - Simulation-only wrapper around the pipelined core:
-  - Instantiates `controller_pipe`, `datapath_pipe`, and `hazard_unit`.
-  - Adds "dbg" output ports for the control selections and hazard decisions so
-    the testbench can print a stage-grouped trace (FETCH/DECODE/EXEC/MEM/WB).
-
-**Maintenance note:** The trace wrappers duplicate the structural wiring of
-their RTL counterparts (`rtl/top.vhd` and `rtl/riscvpipe.vhd`). When ports or
-sub-module interfaces change in the RTL, the corresponding trace wrapper must
-be updated to match. This duplication is a deliberate trade-off: it keeps the
-synthesizable RTL free of simulation-only ports and conditionals, at the cost
-of requiring parallel maintenance. VHDL-2008 external names (`<<signal ...>>`)
-could eliminate the duplication but are not yet portable across all target
-simulators.
+- `top_trace.vhd` - Simulation-only wrapper around the synthesizable top:
+  - Instantiates `rtl/top.vhd` unchanged, so every simulation runs exactly the
+    design that Vivado synthesizes.
+  - Reads internal signals (PC, instruction, control and hazard selections)
+    with VHDL-2008 external names (`<<signal ...>>`) and brings them out as
+    ports for the trace printer of the testbench. This works in GHDL and in
+    XSim.
+  - When a signal or an instance label in `rtl/` is renamed, change the
+    matching external name here. The simulation stops with an error if a path
+    no longer exists.
 
 ## Unit testbenches (component bring-up)
 
@@ -49,7 +38,10 @@ Under `unit/` you'll find small, assert-based testbenches for individual RTL
 blocks:
 
 - `unit/tb_alu.vhd` - ALU opcode coverage.
+- `unit/tb_dmem.vhd` - byte lanes, read enable, and stores outside the memory.
 - `unit/tb_hazard_unit.vhd` - forwarding and stall/flush behavior.
+- `unit/tb_maindec.vhd` - all 131072 combinations of opcode, funct3 and funct7,
+  including the unsupported ones.
 - `unit/tb_mem_access_unit.vhd` - byte strobes and store alignment.
 - `unit/tb_regfile.vhd` - x0 behavior and same-cycle bypass.
 
