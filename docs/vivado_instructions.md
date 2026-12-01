@@ -116,6 +116,8 @@ GUI):
   run directory, see [BRAM initialization](#bram-initialization)), and the
   clock settings `CLK_IN_PERIOD_PS`, `MMCM_MULT`, `MMCM_DIVCLK`,
   `MMCM_OUT_DIV`.
+- Synthesis option `-assert`: Vivado stops with an error on a failed VHDL
+  assertion, for example when a hex file is missing or does not fit.
 - Simulation generics: `IMEM_INIT_FILE`, `DMEM_INIT_FILE`, `EXPECTED_FILE`,
   `SIGNATURE_WORDS` (auto-counted from the `.sig` file), `MAX_CYCLES=5000`
   (matches `scripts/run_test.sh`; the testbench default of 2000 is too short

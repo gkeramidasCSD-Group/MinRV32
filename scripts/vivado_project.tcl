@@ -246,6 +246,12 @@ set_property generic \
    MMCM_OUT_DIV=$mmcm_out_div" \
   [current_fileset]
 
+# Evaluate VHDL assert and report statements in synthesis. Without this option
+# Vivado ignores them, and a missing hex file or a wrong memory size would give a
+# bitstream with an empty or broken memory instead of an error.
+set_property -name {STEPS.SYNTH_DESIGN.ARGS.ASSERT} -value true \
+  -objects [get_runs synth_1]
+
 # --- Simulation generics ----------------------------------------------------
 set_property generic \
   "IMEM_INIT_FILE=$imem_hex \

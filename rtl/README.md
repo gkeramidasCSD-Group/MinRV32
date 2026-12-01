@@ -12,7 +12,7 @@ Read in this order to avoid encountering unknown types or enums.
 
 **1. Packages**
 - `core_pkg.vhd` - all shared types, enums, and constants used everywhere
-- `mem_init_pkg.vhd` - simulation-only memory initialisation helpers
+- `mem_init_pkg.vhd` - memory initialisation from hex files (simulation and synthesis)
 
 **2. Leaf primitives** (no internal instantiations)
 - `mux2.vhd`, `mux3.vhd`, `pipe_reg.vhd`
@@ -112,7 +112,8 @@ giving Vivado's elaborated design view a navigable per-stage hierarchy.
 - `mux2.vhd` - Generic 2:1 mux.
 - `mux3.vhd` - Generic 3:1 mux with a simulation-only guard on illegal selects.
 - `core_pkg.vhd` - Shared types/enums/constants + small helper functions.
-- `mem_init_pkg.vhd` - Shared simulation-only hex loader used by `imem_dp`/`dmem`.
+- `mem_init_pkg.vhd` - Shared hex loader used by `imem_dp`/`dmem` at elaboration,
+  in simulation and in synthesis.
   Kept in `rtl/` because both memory models `use work.mem_init_pkg.all` at
   compile time - moving it to `sim/` would require it to compile into the same
   `work` library across a folder boundary, or force a separate library name into
