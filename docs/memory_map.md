@@ -51,7 +51,14 @@ MEMORY {
 .data : ALIGN(4) {
   *(.data .data.*)
   *(.sdata .sdata.*)
+  __data_end = .;
 } > DMEM AT>IMEM
+
+.signature (ORIGIN(DMEM) + 0x100) (NOLOAD) : {
+  __signature_start = .;
+  . += 0x100;
+  __signature_end = .;
+} > DMEM
 
 .bss (NOLOAD) : ALIGN(4) {
   __bss_start = .;
@@ -67,7 +74,8 @@ PROVIDE(__stack_top = ORIGIN(DMEM) + LENGTH(DMEM));
 - The `MEMORY` block declares the two address ranges so `ld` knows where each section can live and what attributes (read/execute vs. read/write) they carry.
 - `.text` globs `.init`, `.text`, and `.rodata` so both code and constants land in the instruction memory hex file. The project links everything as read/execute only.
 - `.data` is aligned to 4 bytes, dropped into DMEM, but tagged `AT>IMEM` so its load image is bundled with `.text` in the ELF. That way the simulator knows what values need to be pre-initialized in data memory before execution starts.
-- `.bss` is marked `NOLOAD`. The runtime (or simulator) just zeroes the range between `__bss_start` and `__bss_end` at reset, rather than expecting those bytes in the ELF.
+- `.signature` reserves the 256 bytes at `0x2000_0100` for test results. `.data` must fit in the 256 bytes below it (the link fails otherwise), and `.bss` starts after it at `0x2000_0200`, so no variable can share an address with a result.
+- `.bss` is marked `NOLOAD`: its bytes are not in the ELF. Memory is zero when a simulation starts and when the FPGA is configured, so `.bss` starts as zero. Nothing clears it later: the programs have no startup code for that, and the reset button does not change the memory (see [Vivado instructions](vivado_instructions.md#how-reset-behaves-on-the-board)).
 - `__stack_top` ends up at `0x2000_0000 + 8K` (default `0x2000_2000`), which matches the top of DMEM. Startup assembly simply loads this symbol into `sp`, and the stack grows downward within data memory.
 
 ### How `build_prog.sh` uses the linker script

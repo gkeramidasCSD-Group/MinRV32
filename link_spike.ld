@@ -42,6 +42,16 @@ SECTIONS
   .data : ALIGN(4) {
     *(.data .data.*)
     *(.sdata .sdata.*)
+    __data_end = .;
+  } > DMEM
+
+  /* The signature window: tests write their results at this fixed address.
+     .data must end before it, and .bss starts after it, so that no variable
+     shares an address with a result. */
+  .signature (ORIGIN(DMEM) + 0x100) (NOLOAD) : {
+    __signature_start = .;
+    . += 0x100;
+    __signature_end = .;
   } > DMEM
 
   .bss (NOLOAD) : ALIGN(4) {
@@ -54,5 +64,6 @@ SECTIONS
 
   PROVIDE(__stack_top = ORIGIN(DMEM) + LENGTH(DMEM));
 
+  ASSERT(__data_end <= __signature_start, ".data does not fit below the signature window (256 bytes)")
   ASSERT(ADDR(.text) == ORIGIN(IMEM), ".text must start at ORIGIN(IMEM)")
 }

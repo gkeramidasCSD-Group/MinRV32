@@ -51,7 +51,7 @@ The provided linker script enforces the memory map:
 \begin{itemize}[leftmargin=*]
   \item \texttt{.text} and \texttt{.rodata} go to IMEM at \texttt{0x0000\_0000} (the PC resets to zero).
   \item \texttt{.data} (and small-data \texttt{.sdata}) live in DMEM at runtime but are placed \emph{in the ELF load image} so the build can initialize DMEM before releasing reset.
-  \item \texttt{.bss} (and \texttt{.sbss}) are zero-initialized at runtime and do not need hex initialization data.
+  \item \texttt{.bss} (and \texttt{.sbss}) start as zero, because the memory is zero at the start of a simulation and after FPGA configuration, and do not need hex initialization data.
   \item \texttt{\_\_stack\_top} is set to the top of DMEM so freestanding startup code can initialize \texttt{sp}.
   \item \texttt{.note} sections are discarded, and the link stops with an error if \texttt{.text} does not start at \texttt{0x0000\_0000}. Some toolchains, for example the RISC-V GCC that comes with AMD Vitis, add a build-ID note section by default; placed in front of \texttt{.text}, it would move the code away from the address where the IMEM image starts.
 \end{itemize}
