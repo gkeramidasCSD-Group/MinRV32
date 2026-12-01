@@ -1,14 +1,10 @@
 # Pipelined RV32I Core (Educational)
 
-> **Note: this is the code of the MinRV32 papers.** This branch (`papers`) is the
-> version of the code that goes with the following papers:
+> **Note: this is the code of the MinRV32 BCI paper.** This branch is the version
+> of the code that goes with the paper *MinRV32: A Hands-On RV32I Pipeline for
+> Teaching Digital Design from RTL to FPGA* (BCI conference).
 >
-> - *MinRV32: A Hands-On RV32I Pipeline for Teaching Digital Design from RTL to FPGA*
->   (BCI conference paper)
-> - *MinRV32: A Hands-On, Open-Source RV32I Pipeline for Teaching Digital Design from
->   RTL to FPGA* (arXiv)
->
-> The branch is kept as it is, so that the results in the papers can be reproduced.
+> The branch is kept as it is, so that the results in the paper can be reproduced.
 > Development continues on the `main` branch.
 
 An educational 5-stage pipelined RV32I CPU in VHDL, designed as a hands-on learning platform for:
