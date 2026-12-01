@@ -409,7 +409,7 @@ show.
   \item \texttt{check\_goldens.sh}: run \texttt{gen\_golden.sh --check} for every test with a \texttt{.sig} file (match/differ summary).
   \item \texttt{run\_tests.sh}: iterate over all tests with \texttt{.sig} files for regression runs (optional \texttt{--trace} / \texttt{--verbose}).
   \item \texttt{health\_check.sh}: run every step of the flow in a copy of the repository and report pass/fail for each step (Section~\ref{sec:health-check}).
-  \item \texttt{clean.sh}: remove build and simulator artifacts (\texttt{build/}, \texttt{tmp/} if present, and any \texttt{work-obj*.cf}/\texttt{e\string~*} leftovers).
+  \item \texttt{clean.sh}: remove build and simulator artifacts (\texttt{build/}, and any \texttt{work-obj*.cf}/\texttt{e\string~*} leftovers).
   \item \texttt{bin\_to\_hex.py}: convert raw little-endian binaries into newline-delimited 32-bit hex words (advanced: \texttt{--word-bytes}).
   \item \texttt{run\_unit\_tb.sh}: build and run a single unit-level testbench from \texttt{sim/unit/} (e.g.\ \texttt{alu}, \texttt{regfile}). Accepts \texttt{--fst}/\texttt{--vcd}/\texttt{--wave} for waveform dumps.
   \item \texttt{run\_unit\_tests.sh}: batch driver that iterates over every \texttt{sim/unit/tb\_*.vhd} testbench and calls \texttt{run\_unit\_tb.sh} for each one (pass/fail summary at the end).

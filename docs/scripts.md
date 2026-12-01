@@ -135,7 +135,7 @@ Batch driver that runs `gen_golden.sh --check` for every test with a `.sig` file
 
 Removes build/test artifacts to return the tree to a pristine state.
 
-- Deletes the `build/` directory, the `tmp/` directory (if present), the `work-obj*.cf` cache produced by GHDL, and any GHDL elaboration executables matching `e~*` in the repo root.
+- Deletes the `build/` directory, the `work-obj*.cf` cache produced by GHDL, and any GHDL elaboration executables matching `e~*` in the repo root.
 - Safe to run repeatedly; it reports "Nothing to clean." when no targets are found.
 
 Usage:
