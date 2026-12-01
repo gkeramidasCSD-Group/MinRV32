@@ -316,50 +316,51 @@ give somewhat different numbers.
 \toprule
 Resource / result & Available & Without ILA & With ILA \\
 \midrule
-Slice LUTs                  & 53200  & 1845 (3.47\%) & 3778 (7.10\%) \\
-Slice registers (FF)        & 106400 & 1523 (1.43\%) & 4800 (4.51\%) \\
-Occupied slices             & 13300  & 875 (6.58\%)  & 2053 (15.44\%) \\
-F7 muxes                    & 26600  & 261           & 280 \\
+Slice LUTs                  & 53200  & 1066 (2.00\%) & 3010 (5.66\%) \\
+\quad of which used as memory & 17400 & 44 (0.25\%)  & 370 (2.13\%) \\
+Slice registers (FF)        & 106400 & 502 (0.47\%)  & 3779 (3.55\%) \\
+Occupied slices             & 13300  & 308 (2.32\%)  & 1278 (9.61\%) \\
+F7 muxes                    & 26600  & 1             & 20 \\
 Block RAM tiles (RAMB36)    & 140    & 4 (2.86\%)    & 19 (13.57\%) \\
 DSP slices                  & 220    & 0             & 0 \\
 Bonded IOB                  & 200    & 3             & 3 \\
 Global clock buffers (BUFG) & 32     & 2             & 3 \\
 MMCM                        & 4      & 1             & 1 \\
 \midrule
-WNS / WHS (ns)              & ---    & $+0.174$ / $+0.156$ & $+0.240$ / $+0.065$ \\
-Total on-chip power (est.)  & ---    & 0.261\,W      & 0.289\,W \\
-\quad Dynamic               & ---    & 0.152\,W      & 0.179\,W \\
+WNS / WHS (ns)              & ---    & $+0.318$ / $+0.103$ & $+0.193$ / $+0.052$ \\
+Total on-chip power (est.)  & ---    & 0.250\,W      & 0.277\,W \\
+\quad Dynamic               & ---    & 0.142\,W      & 0.168\,W \\
 \quad\quad of which MMCM    & ---    & 0.116\,W      & 0.116\,W \\
-\quad Device static         & ---    & 0.108\,W      & 0.110\,W \\
+\quad Device static         & ---    & 0.108\,W      & 0.109\,W \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The two BUFGs without the ILA drive the core clock and the MMCM feedback; the
+The register file uses 44 LUTs as distributed RAM. The two BUFGs without the ILA drive the core clock and the MMCM feedback; the
 ILA adds a third one for the JTAG clock of its debug hub, and it samples on the
 core clock. The power is the vectorless estimate of Vivado; most of the dynamic
 power is the MMCM, a fixed cost of the clock generation, and the processor
-itself accounts for about 0.036\,W.
+itself accounts for about 0.026\,W.
 
 \paragraph{Critical path}
-The slowest paths start at the output of the data-memory block RAM
-(2.45\,ns after the clock edge) and resolve a branch that depends on the loaded
-value: the IMEM/DMEM read-data mux, the load extension and the Writeback result
-mux, the forwarding mux of the Execute stage, and the branch comparison produce
-\texttt{PCSrcE}. \texttt{PCSrcE} then drives the next-PC adder and the PC
-register, and \texttt{FlushD}/\texttt{FlushE}, which reach the synchronous reset
-inputs of the Fetch/Decode and Decode/Execute registers. Without the ILA the
-slowest endpoint is such a reset input (11 logic levels), and the PC register is
-only 0.027\,ns behind it (19 logic levels, 9 of them \texttt{CARRY4}); with the
-ILA, the PC register is the slowest endpoint. More than half of the delay is
-routing, so the slack depends on placement.
+The slowest paths start when a loaded value leaves a block RAM in Writeback
+(2.45\,ns after the clock edge) and is used by an instruction in Execute in the
+same cycle. They pass through the IMEM/DMEM read-data mux, the load extension
+and the Writeback result mux, and the forwarding mux of the Execute stage. Then
+they go either through the ALU to the Execute/Memory register, or through the
+branch comparison to \texttt{PCSrcE}, which drives the PC register and, as
+\texttt{FlushD}/\texttt{FlushE}, the synchronous reset inputs of the
+Fetch/Decode and Decode/Execute registers. Without the ILA the slowest endpoint
+is such a reset input (10 logic levels); with the ILA, it is the Execute/Memory
+register. More than half of the delay is routing, so the slack depends on
+placement.
 
 \paragraph{MMCM or PLL}
 Each 7-series clock tile has one MMCM and one PLL, and either can make 80\,MHz
 from 100\,MHz. With a PLL at the same 1200\,MHz internal oscillator
 ($\times 12 / 15$), the estimated power was slightly higher (0.121\,W against
-0.116\,W) and the design missed timing by 0.178\,ns, only because the core logic
-was placed differently. With a PLL at 800\,MHz ($\times 8 / 10$), the total power
-fell to 0.242\,W, but the clock uncertainty grew from 0.069 to 0.082\,ns and the
-WNS fell to $+0.050$\,ns. The power depends on the oscillator frequency and not
-on the type of block, so the MMCM is kept.
+0.116\,W) and the WNS about the same ($+0.310$\,ns). With a PLL at 800\,MHz
+($\times 8 / 10$), the total power fell to 0.230\,W, the clock uncertainty grew
+from 0.069 to 0.082\,ns, and the WNS was $+0.461$\,ns, because the core logic was
+placed differently. The power depends on the oscillator frequency and not on the
+type of block. The MMCM is kept, because it can also divide by fractions.

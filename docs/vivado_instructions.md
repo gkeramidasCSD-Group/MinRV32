@@ -161,46 +161,44 @@ Vivado 2024.2 and the `full_core` program:
 
 | Board    | Core clock | Worst setup slack (WNS) | Core clock period minus WNS, as a frequency |
 |----------|------------|-------------------------|---------------------------------------------|
-| Basys3   | 80 MHz     | 0.175 ns                | 81.1 MHz                                    |
-| ZedBoard | 80 MHz     | 0.174 ns                | 81.1 MHz                                    |
-| ZedBoard | 75 MHz     | 0.333 ns                | 76.9 MHz                                    |
+| Basys3   | 80 MHz     | 0.169 ns                | 81.1 MHz                                    |
+| ZedBoard | 80 MHz     | 0.318 ns                | 82.1 MHz                                    |
+| Basys3   | 75 MHz     | 0.832 ns                | 80.0 MHz                                    |
+| ZedBoard | 75 MHz     | 0.575 ns                | 78.4 MHz                                    |
+| Basys3   | 84 MHz     | -0.104 ns (not met)     | 83.3 MHz                                    |
+| ZedBoard | 84 MHz     | 0.054 ns                | 84.4 MHz                                    |
 
-The margin at 80 MHz is small: 0.17 ns is about 1.4% of the 12.5 ns period.
-Running the same implementation again gave the same result, but any change
-to the RTL, the program, or the Vivado version moves the logic to other
+The margin at 80 MHz is small: 0.17 ns is about 1.4% of the 12.5 ns period. Any
+change to the RTL, the program, or the Vivado version moves the logic to other
 places on the chip, and the slack can become negative. If that happens, use
-`--clk-mhz 75`, which has twice the margin.
+`--clk-mhz 75`.
 
-The last row shows a *pessimistic* estimate. Vivado stops improving
-placement and routing once every path meets the clock it was given, so an
-implementation at 75 MHz reaches only 76.9 MHz, although an implementation at
-80 MHz reaches 81.1 MHz. The frequency that a run reports is reached by that
-run's placement, so it is safe, but the real limit can be higher. To find the
-limit, implement at a clock close to it.
+The last column is a *pessimistic* estimate when the clock is well below the
+limit. Vivado stops improving placement and routing once every path meets the
+clock it was given, so the slack says little about the fastest possible clock.
+To find the limit, implement at a clock close to it, as in the 84 MHz rows.
 
-Both boards use the same 7-series logic, so they have the same slowest path.
-It starts at the output of the data-memory block RAM, when a loaded value
-decides a branch:
+Both boards use the same 7-series logic, so they have the same slowest paths.
+They start when a loaded value leaves a block RAM in Writeback and is used by an
+instruction in Execute in the same cycle:
 
-1. Data-memory block RAM output (2.45 ns from the clock edge; the RAM's
-   optional extra output register, `DO_REG`, which would add a cycle of
-   latency, is not used).
+1. Block RAM output (2.45 ns from the clock edge; the RAM's optional extra
+   output register, `DO_REG`, which would add a cycle of latency, is not used).
 2. The mux in `top.vhd` that chooses between instruction-memory and
    data-memory read data, then the load extension and the result mux of the
    Writeback stage.
-3. The forwarding mux of the Execute stage, then the branch comparison.
-4. `PCSrcE`, which drives the next-PC mux and the PC register, and also
-   `FlushD` and `FlushE`. These clear the Fetch/Decode and Decode/Execute
-   pipeline registers, so they reach every flip-flop of those registers,
-   through each flip-flop's synchronous reset input.
+3. The forwarding mux of the Execute stage.
+4. Then either the ALU, which ends at the Execute/Memory register, or the branch
+   comparison and `PCSrcE`. `PCSrcE` drives the next-PC mux and the PC register,
+   and also `FlushD` and `FlushE`, which reach every flip-flop of the
+   Fetch/Decode and Decode/Execute pipeline registers through their synchronous
+   reset inputs.
 
-The slowest endpoints are those reset inputs; in the ZedBoard run, the PC
-register was only 0.027 ns behind them. The paths have 11 to 19 logic levels,
-and more than half of their delay (about 53% on the path to the PC register,
-about 64% on the paths to the reset inputs) is wiring between the logic
-blocks, which is why the result depends on placement. Which of the two
-endpoint groups is the slowest also depends on placement: with an ILA
-inserted (see below), the path to the PC register became the slowest one.
+Which of these endpoints is the slowest depends on placement: in the ZedBoard
+run it is the reset inputs of the Decode/Execute registers, in the Basys3 run the
+Execute/Memory register, followed by the PC register. These paths have 10 to 18
+logic levels, and more than half of their delay (53% to 62%) is wiring between
+the logic blocks.
 
 ### Resources and power
 
@@ -211,25 +209,26 @@ bits of `top.vhd`, with a depth of 4096 samples and capture control enabled.
 
 | Resource / result             | Available | Without ILA   | With ILA       |
 |-------------------------------|-----------|---------------|----------------|
-| Slice LUTs                    | 53200     | 1845 (3.47%)  | 3778 (7.10%)   |
-| Slice registers (FF)          | 106400    | 1523 (1.43%)  | 4800 (4.51%)   |
-| Occupied slices               | 13300     | 875 (6.58%)   | 2053 (15.44%)  |
-| F7 muxes                      | 26600     | 261           | 280            |
+| Slice LUTs                    | 53200     | 1066 (2.00%)  | 3010 (5.66%)   |
+| of which used as memory       | 17400     | 44 (0.25%)    | 370 (2.13%)    |
+| Slice registers (FF)          | 106400    | 502 (0.47%)   | 3779 (3.55%)   |
+| Occupied slices               | 13300     | 308 (2.32%)   | 1278 (9.61%)   |
+| F7 muxes                      | 26600     | 1             | 20             |
 | Block RAM tiles (RAMB36)      | 140       | 4 (2.86%)     | 19 (13.57%)    |
 | DSP slices                    | 220       | 0             | 0              |
 | Bonded IOB                    | 200       | 3             | 3              |
 | Global clock buffers (BUFG)   | 32        | 2             | 3              |
 | MMCM                          | 4         | 1             | 1              |
-| WNS / WHS                     |           | +0.174 / +0.156 ns | +0.240 / +0.065 ns |
-| Total on-chip power (est.)    |           | 0.261 W       | 0.289 W        |
-| Dynamic power (of which MMCM) |           | 0.152 W (0.116 W) | 0.179 W (0.116 W) |
-| Device static power           |           | 0.108 W       | 0.110 W        |
+| WNS / WHS                     |           | +0.318 / +0.103 ns | +0.193 / +0.052 ns |
+| Total on-chip power (est.)    |           | 0.250 W       | 0.277 W        |
+| Dynamic power (of which MMCM) |           | 0.142 W (0.116 W) | 0.168 W (0.116 W) |
+| Device static power           |           | 0.108 W       | 0.109 W        |
 
-The two BUFGs without the ILA drive the core clock and the MMCM feedback; the
+The register file uses 44 LUTs as distributed RAM. The two BUFGs without the ILA drive the core clock and the MMCM feedback; the
 ILA adds a third one for the JTAG clock of its debug hub (the ILA itself
 samples on the core clock). The power is Vivado's vectorless estimate. Most
 of the dynamic power is the MMCM, which is a fixed cost of the clock
-generation: the processor itself accounts for about 0.036 W.
+generation: the processor itself accounts for about 0.026 W.
 
 Some frequencies need `MMCM_DIVCLK` larger than 1, which makes the MMCM
 output less stable (more *jitter*), and Vivado subtracts that from the
@@ -251,18 +250,16 @@ same design was implemented with a PLL in place of the MMCM:
 
 | Clock generator    | Internal oscillator | Clock uncertainty | WNS       | Clock generator power | Total power |
 |--------------------|---------------------|-------------------|-----------|-----------------------|-------------|
-| MMCM, x12 / 15     | 1200 MHz            | 0.069 ns          | +0.174 ns | 0.116 W               | 0.261 W     |
-| PLL, x12 / 15      | 1200 MHz            | 0.069 ns          | -0.178 ns | 0.121 W               | 0.266 W     |
-| PLL, x8 / 10       | 800 MHz             | 0.082 ns          | +0.050 ns | 0.097 W               | 0.242 W     |
+| MMCM, x12 / 15     | 1200 MHz            | 0.069 ns          | +0.318 ns | 0.116 W               | 0.250 W     |
+| PLL, x12 / 15      | 1200 MHz            | 0.069 ns          | +0.310 ns | 0.121 W               | 0.254 W     |
+| PLL, x8 / 10       | 800 MHz             | 0.082 ns          | +0.461 ns | 0.097 W               | 0.230 W     |
 
-The power depends on the frequency of the internal oscillator, not on the
-type of block, and a slower oscillator gives more jitter (a larger clock
-uncertainty). The PLL at 1200 MHz missed timing only because the core logic
-was placed differently, which shows again how small the margin at 80 MHz is.
-A PLL therefore gives no clear gain for this design, and the MMCM is kept:
-its settings search in `scripts/vivado_project.tcl` uses the MMCM limits,
-and the MMCM can also divide by fractions (steps of 1/8) if the script is
-extended to use them.
+The power depends on the frequency of the internal oscillator, not on the type
+of block, and a slower oscillator gives more jitter (a larger clock
+uncertainty). The differences in WNS come mostly from the placement of the core
+logic. A PLL at 800 MHz would save about 0.02 W. The MMCM is kept: the settings
+search in `scripts/vivado_project.tcl` uses the MMCM limits, and the MMCM can
+also divide by fractions (steps of 1/8) if the script is extended to use them.
 
 The core is held in reset until the MMCM output is stable (its `LOCKED`
 output is `1`), and while the reset button is pressed.

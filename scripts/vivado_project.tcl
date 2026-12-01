@@ -90,8 +90,8 @@ set repo [file normalize [file join [file dirname [info script]] ..]]
 # core clock is close to the highest frequency at which implementation still
 # meets timing on that board. Measured with Vivado 2024.2 and the full_core
 # program, as core clock period minus worst setup slack after implementation
-# at 80 MHz: about 81.1 MHz on both boards (worst slack 0.175 ns on basys3
-# and 0.174 ns on zedboard). The margin is small: if a change to the RTL
+# at 80 MHz: about 81.1 MHz on basys3 (worst slack 0.169 ns) and 82.1 MHz on
+# zedboard (0.318 ns). The margin is small: if a change to the RTL
 # makes 80 MHz fail, 75 MHz is the safe fallback (--clk-mhz 75).
 array set BOARDS {
   basys3,part    xc7a35tcpg236-1
