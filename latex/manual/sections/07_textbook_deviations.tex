@@ -125,13 +125,13 @@ roughly 1024 words, so BRAM usage scales approximately as
 \subsection{Register file: rising-edge write with bypass}
 The Harris \& Harris reference writes the register file on the falling edge so
 a same-cycle Decode-stage read sees the freshly written value. This repository
-writes on the rising edge (single-edge clocking for BRAM/timing closure) and
-adds a simple combinational bypass per read port for the same-cycle
+writes on the rising edge (single-edge clocking, for timing closure and so that
+the register file maps to distributed RAM) and adds a simple combinational bypass per read port for the same-cycle
 W$\rightarrow$D case:
 
 \begin{lstlisting}[style=minrv,language=VHDL]
 rs1_data <= rd_data when (rd_write = '1' and rs1_addr = rd_addr and rs1_addr /= "00000")
-            else read_reg(regs, rs1_addr);
+            else ram_rs1;
 \end{lstlisting}
 
 \subsection{Textbook vs BRAM-style timing at the stage boundary}

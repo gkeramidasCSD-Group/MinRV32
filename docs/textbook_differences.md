@@ -175,12 +175,11 @@ pipelined reference design.
 
   **Why deviate?**
 
-  1. **BRAM inference.**  Xilinx and Intel FPGA Block RAM primitives only
-     support single-edge clocking. A `falling_edge(clk)` write prevents the
-     synthesis tool from mapping the register file into BRAM, forcing it into
-     distributed flip-flops (32 x 32 = 1024 FFs on Xilinx). Rising-edge
-     writes are compatible with the BRAM inference templates documented in
-     Vivado UG901.
+  1. **RAM inference.**  FPGA memory primitives write on one clock edge only.
+     With a rising-edge write and an asynchronous read, the register file maps
+     to distributed RAM (LUTs used as memory) instead of 31 x 32 = 992
+     flip-flops with two 32:1 multiplexers. It cannot map to Block RAM, because
+     the Decode stage reads it in the same cycle and Block RAM reads are clocked.
 
   2. **Timing closure.**  A falling-edge write path must settle within half a
      clock period. At higher target frequencies this half-cycle constraint can

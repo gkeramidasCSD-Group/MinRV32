@@ -201,7 +201,7 @@ FlushE = stallD_i or PCSrcE
 `mem_access_unit.vhd` computes byte strobes and aligned store data for SB/SH/SW. `load_extend_unit.vhd` applies byte/half/word sign/zero extension in the writeback stage using `MemSizeW/MemUnsignedW`.
 
 ### `regfile`
-`regfile.vhd` is a 2R/1W register file with rising-edge writeback and a combinational write-forwarding (bypass) mux at each read port. This resolves same-cycle W->D read-after-write without requiring a falling-edge write, keeping all sequential logic on a single clock edge for BRAM inference and timing closure (see [Textbook differences](textbook_differences.md) for rationale).
+`regfile.vhd` is a 2R/1W register file with rising-edge writeback and a combinational write-forwarding (bypass) mux at each read port. This resolves same-cycle W->D read-after-write without requiring a falling-edge write, keeping all sequential logic on a single clock edge, and its asynchronous reads map to distributed RAM on the FPGA (see [Textbook differences](textbook_differences.md) for rationale).
 
 ## Core Operation (Pipeline)
 
