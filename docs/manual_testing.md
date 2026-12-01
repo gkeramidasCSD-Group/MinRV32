@@ -43,7 +43,7 @@ writes.
 | # | Command | The output must contain |
 |---|---------|-------------------------|
 | 1 | `./scripts/build_prog.sh tests/isa/full_core.c full_core` | A `Sizes:` block, and no line that starts with `error:` |
-| 2 | `./scripts/run_unit_tests.sh` | `Results: 4 passed, 0 failed out of 4 testbenches.` |
+| 2 | `./scripts/run_unit_tests.sh` | `Results: 5 passed, 0 failed out of 5 testbenches.` |
 | 3 | `./scripts/run_tests.sh` | `Results: 8 passed, 0 failed out of 8 tests.` |
 | 4 | `./scripts/run_test.sh full_core` | `TEST PASSED` and `simulation stopped @28215ns with status 0` |
 | 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `ASM=`, `FETCH:`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |

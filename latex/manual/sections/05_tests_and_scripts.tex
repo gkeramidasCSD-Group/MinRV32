@@ -273,9 +273,9 @@ Case & MinRV32 & Spike \\
 Misaligned load/store & Ignores the low address bits (a word uses the aligned
 word, a halfword uses address bit~1): \texttt{lw} from \texttt{0x2000\_0109}
 reads \texttt{0x2000\_0108}. & Misaligned exception \\
-Outside the memory windows & Wraps the address into the 8\,KiB array
-(\texttt{0x2000\_2000} reads \texttt{0x2000\_0000}). Loads below
-\texttt{0x2000\_0000} read IMEM; stores always write DMEM. & Access fault \\
+Outside the memory windows & Loads wrap the address into the 8\,KiB array
+(\texttt{0x2000\_2000} reads \texttt{0x2000\_0000}), and loads below
+\texttt{0x2000\_0000} read IMEM. Stores outside DMEM are ignored. & Access fault \\
 \texttt{ecall}, \texttt{ebreak}, undecoded & No-op & Exception \\
 \bottomrule
 \end{tabularx}

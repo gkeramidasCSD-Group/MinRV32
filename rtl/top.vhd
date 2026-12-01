@@ -123,8 +123,9 @@ begin
 
   dmem_inst : entity work.dmem
     generic map (
-      WORDS    => DMEM_WORDS,
-      INIT_HEX => DMEM_INIT_FILE
+      WORDS     => DMEM_WORDS,
+      INIT_HEX  => DMEM_INIT_FILE,
+      BASE_ADDR => DMEM_BASE_ADDR
     )
     port map (
       clk   => clk,

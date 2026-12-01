@@ -28,9 +28,10 @@ The documentation emphasizes a few motivations:
 \end{itemize}
 
 \subsection{A note on address decoding in the simple memories}
-The VHDL \texttt{imem\_dp} and \texttt{dmem} models intentionally do not
+For loads, the VHDL \texttt{imem\_dp} and \texttt{dmem} models intentionally do not
 implement full high-bit address decode; they mask down to the configured depth
-when indexing their arrays. The
+when indexing their arrays. Stores are checked: \texttt{dmem} ignores a store whose
+address is outside the memory, so that a wrong pointer cannot overwrite data. The
 software \emph{still} uses full logical addresses (IMEM at \texttt{0x0000\_xxxx},
 DMEM at \texttt{0x2000\_xxxx}) so that the linker keeps sections separated.
 When integrating into a larger system, you can wrap proper decode logic around
