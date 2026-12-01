@@ -51,8 +51,9 @@ Implement a dedicated hazard unit with:
   with `RegWriteM/RegWriteW`.
 - **Load-use stall**: detect when a load in E is needed by D (use
   `ResultSrcEb0`, `Rs1D`, `Rs2D`, `RdE`) and assert `StallF`, `StallD`, `FlushE`.
-- **Control hazard flush**: assert `FlushD` on taken branch/jump and
-  `FlushE` when required by mispredict or stall policy.
+- **Control hazard flush**: on a taken branch/jump in E, assert `FlushD` (kills the
+  instruction in F) and `FlushE` (kills the instruction in D). `FlushE` also inserts
+  the bubble of a data stall.
 
 ## 5) Datapath changes
 
@@ -69,9 +70,8 @@ Implement a dedicated hazard unit with:
   `ReadDataW` (M->W). No extra explicit registers are needed for those signals.
 - `imem` receives `clk` and `en` ports. The datapath drives `imem_en` low during
   Decode-stage stalls so the output holds the current instruction.
-- A `flush_d_hold` register in the datapath captures `FlushD` and muxes NOP over
-  the BRAM output on the following cycle, replacing the old `InstrD <= NOP_INSTR`
-  reset/flush branch in the F->D register process.
+- A `flush_d_hold` register captures `FlushD`; in the following cycle, when the
+  wrong-path instruction is at the BRAM output, a mux replaces it by a NOP.
 - **Diagram note (common confusion):** Because `InstrD` and `ReadDataW` are
   *already registered* inside the synchronous BRAM models, pipeline diagrams can
   make these signals look like they "bypass" the IF/ID or MEM/WB pipeline

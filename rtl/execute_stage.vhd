@@ -10,7 +10,8 @@
 --   FORWARDING MUX CASCADE  Two mux3 instances select between the register-
 --       file output, the M-stage result, and the W-stage result. A second
 --       mux layer then selects between the forwarded value and the PC or zero
---       for ALU operand A. This cascade resolves data hazards without stalls.
+--       for ALU operand A. This cascade resolves most data hazards without stalls
+--       (the load-use case still needs one, see hazard_unit.vhd).
 -- ============================================================================
 
 -- ============================================================================

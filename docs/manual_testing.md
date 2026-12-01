@@ -53,7 +53,7 @@ writes.
 | 8 | `./scripts/gen_schematic.sh --all` | `Done: 24 generated, 0 failed.` (one schematic per entity in `rtl/`) |
 | 9 | `./scripts/gen_schematic.sh --digitaljs alu` | `Done: 1 generated, 0 failed.` |
 | 10 | `./scripts/gen_schematic.sh --digitaljs --mem-init imem_dp=build/full_core.text.hex --mem-init dmem=build/full_core.data.hex top` | A line `[INIT] imem_dp...: 173 word(s) loaded`, four `[INIT] dmem...` lines, and `Done: 1 generated, 0 failed.` |
-| 11 | `make -C latex pdf` | `Output written on main.pdf (49 pages ...)` |
+| 11 | `make -C latex pdf` | `Output written on main.pdf (50 pages ...)` |
 | 12 | `./scripts/clean.sh` | `Removed <repo_root>/build` |
 
 Notes:
@@ -172,7 +172,7 @@ browser and upload a file.
 
 ### 5. Manual PDF
 
-After Part 1, step 11, open `latex/manual/main.pdf`. It must have 49 pages,
+After Part 1, step 11, open `latex/manual/main.pdf`. It must have 50 pages,
 and the table of contents must have no `??` marks (a `??` is a broken
 cross-reference).
 

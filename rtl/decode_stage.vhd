@@ -1,12 +1,13 @@
 -- ============================================================================
 -- VHDL Concepts Demonstrated in this file:
 --
---   BRAM FLUSH COMPENSATION  Because the instruction BRAM uses synchronous
---       reads, its output appears one cycle *after* the address changes. When
---       a pipeline flush fires, the BRAM is already reading the wrong address.
---       A one-cycle "flush hold" register remembers the flush and muxes a NOP
---       over the BRAM output on the following cycle, effectively inserting a
---       pipeline bubble without requiring the BRAM to support asynchronous clear.
+--   BRAM FLUSH COMPENSATION  The instruction BRAM has a registered output, so
+--       the instruction that is fetched in this cycle appears in Decode in the
+--       next one. When that instruction must be killed (FlushD), it cannot be
+--       cleared like a pipeline register, because it is inside the memory. A
+--       one-bit "flush hold" register remembers FlushD for one cycle, and in
+--       that cycle a mux puts a NOP in place of the BRAM output. This is the
+--       bubble of the pipeline.
 --
 --   BIT-FIELD EXTRACTION  RISC-V instruction fields (opcode, funct3, rs1, rs2,
 --       rd) are extracted with simple slice assignments -- a common VHDL pattern
@@ -62,9 +63,10 @@ end entity decode_stage;
 architecture rtl of decode_stage is
   constant NOP_INSTR : word_t := x"00000013"; -- addi x0, x0, 0
 
-  -- BRAM flush-hold: when FlushD fires the BRAM is already reading
-  -- next-PC data that is stale. We register the flush condition here and
-  -- mux a NOP over the BRAM output on the *following* cycle.
+  -- BRAM flush-hold: '1' while the BRAM output holds an instruction that was
+  -- flushed (or, after reset, no instruction at all). It is set one cycle after
+  -- FlushD, when the wrong-path instruction arrives. While D is stalled it keeps
+  -- its value, like the BRAM output itself.
   signal flush_d_hold  : std_logic := '1';
   signal imem_instr_id : word_t := NOP_INSTR;
 begin
