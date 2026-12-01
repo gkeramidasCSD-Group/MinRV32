@@ -287,11 +287,11 @@ On a mismatch the testbench lists the wrong words and stops with
 within `MAX_CYCLES` cycles (default 5000). Increase `MAX_CYCLES` for longer
 programs by setting it as an additional simulation generic.
 
-### Optional: per-instruction trace output
+### Optional: pipeline trace output
 
 The testbench uses a simulation-only wrapper around `rtl/top.vhd`
-(`sim/top_trace.vhd`) and prints a per-cycle
-pipeline snapshot (decoded assembly + key control signals + hazard decisions).
+(`sim/top_trace.vhd`) and prints a snapshot of the
+pipeline in every clock cycle.
 The wrapper is added to `sim_1` by the script automatically; set the
 `TRACE_ENABLE=true` generic on `sim_1` to turn the prints on.
 
@@ -302,21 +302,20 @@ set cur [get_property generic [get_filesets sim_1]]
 set_property generic "$cur TRACE_ENABLE=true" [get_filesets sim_1]
 ```
 
-Sample line per cycle:
+Sample block of one cycle:
 
 ```
-ASM=addi x6, x0, 5
-FETCH: PC=0x0000000C INSTR=0x00500313
-DECODE [addi x6, x0, 5]: ImmSrc=I
-EXEC   [addi x5, x5, 256]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM    [lui x5, 0x20000000]:
-WB     [addi x0, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x5, x5, 256]: FwdA=M FwdB=rf
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [lw x6, 0(x5)]: PC=0x00000008 INSTR=0x0002A303 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
 ```
 
-See [Instruction tests -- trace
-logging](instruction_tests.md#understanding-the-trace-annotated-pipeline-snapshot)
-for the full signal reference.
+See [Reading the pipeline trace](pipeline_trace.md) for the meaning of every
+line.
 
 ---
 

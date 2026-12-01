@@ -15,192 +15,188 @@ Sizes:
   - data image : 0 bytes (0 words, from the start of DMEM)  [DMEM capacity: 8192 bytes]
 
 
-../../src/ieee2008/numeric_std-body.vhdl:3036:7:@55ns:(assertion warning): NUMERIC_STD.TO_INTEGER: metavalue detected, returning 0
-../../src/ieee2008/numeric_std-body.vhdl:3036:7:@55ns:(assertion warning): NUMERIC_STD.TO_INTEGER: metavalue detected, returning 0
-../../src/ieee2008/numeric_std-body.vhdl:3036:7:@55ns:(assertion warning): NUMERIC_STD.TO_INTEGER: metavalue detected, returning 0
-../../src/ieee2008/numeric_std-body.vhdl:3036:7:@55ns:(assertion warning): NUMERIC_STD.TO_INTEGER: metavalue detected, returning 0
-ASM=unknown
-FETCH: PC=0x00000000 INSTR=0xXXXXXXXX
-DECODE [addi x0, x0, 0]: ImmSrc=I
-EXEC [---]: SrcA=rs1 ALUSrc=rs2 ALUControl=add
-MEM [---]:
-WB [---]: ResultSrc=alu
+CYCLE 0
+FETCH: PC=0x00000000
+DECODE [---]
+EXEC   [---]
+MEM    [---]
+WB     [---]
 
-ASM=lui x5, 0x20000000
-FETCH: PC=0x00000004 INSTR=0x200002B7
-DECODE [lui x5, 0x20000000]: ImmSrc=U
-EXEC [addi x0, x0, 0]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [---]:
-WB [---]: ResultSrc=alu
+CYCLE 1
+FETCH: PC=0x00000004
+DECODE [lui x5, 0x20000]: PC=0x00000000 INSTR=0x200002B7 ImmSrc=U
+EXEC   [---]
+MEM    [---]
+WB     [---]
 
-ASM=addi x5, x5, 256
-FETCH: PC=0x00000008 INSTR=0x10028293
-DECODE [addi x5, x5, 256]: ImmSrc=I
-EXEC [lui x5, 0x20000000]: SrcA=zero ALUSrc=imm ALUControl=add
-MEM [addi x0, x0, 0]:
-WB [---]: ResultSrc=alu
+CYCLE 2
+FETCH: PC=0x00000008
+DECODE [addi x5, x5, 256]: PC=0x00000004 INSTR=0x10028293 ImmSrc=I
+EXEC   [lui x5, 0x20000]: PC=0x00000000 SrcA=zero ALUSrc=imm ALUControl=add
+MEM    [---]
+WB     [---]
 
-ASM=addi x6, x0, 5
-FETCH: PC=0x0000000C INSTR=0x00500313
-DECODE [addi x6, x0, 5]: ImmSrc=I
-EXEC [addi x5, x5, 256]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [lui x5, 0x20000000]:
-WB [addi x0, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x5, x5, 256]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [addi x6, x0, 5]: PC=0x00000008 INSTR=0x00500313 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
 
-ASM=addi x7, x6, -3
-FETCH: PC=0x00000010 INSTR=0xFFD30393
-DECODE [addi x7, x6, -3]: ImmSrc=I
-EXEC [addi x6, x0, 5]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x5, x5, 256]:
-WB [lui x5, 0x20000000]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x6, x0, 5]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 4
+FETCH: PC=0x00000010
+DECODE [addi x7, x6, -3]: PC=0x0000000C INSTR=0xFFD30393 ImmSrc=I
+EXEC   [addi x6, x0, 5]: PC=0x00000008 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x5, x5, 256]
+WB     [lui x5, 0x20000]: RegWrite=yes ResultSrc=alu x5=0x20000000
+HAZARD EXEC   [addi x6, x0, 5]: FwdB=M(unused)
 
-ASM=sw x7, 0(x5)
-FETCH: PC=0x00000014 INSTR=0x0072A023
-DECODE [sw x7, 0(x5)]: ImmSrc=S
-EXEC [addi x7, x6, -3]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x6, x0, 5]:
-WB [addi x5, x5, 256]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x7, x6, -3]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
+CYCLE 5
+FETCH: PC=0x00000014
+DECODE [sw x7, 0(x5)]: PC=0x00000010 INSTR=0x0072A023 ImmSrc=S
+EXEC   [addi x7, x6, -3]: PC=0x0000000C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x6, x0, 5]
+WB     [addi x5, x5, 256]: RegWrite=yes ResultSrc=alu x5=0x20000100
+HAZARD EXEC   [addi x7, x6, -3]: FwdA=M
 
-ASM=addi x6, x0, -5
-FETCH: PC=0x00000018 INSTR=0xFFB00313
-DECODE [addi x6, x0, -5]: ImmSrc=I
-EXEC [sw x7, 0(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x6, -3]:
-WB [addi x6, x0, 5]: ResultSrc=alu RegWrite=yes
-HAZARD [sw x7, 0(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 6
+FETCH: PC=0x00000018
+DECODE [addi x6, x0, -5]: PC=0x00000014 INSTR=0xFFB00313 ImmSrc=I
+EXEC   [sw x7, 0(x5)]: PC=0x00000010 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x6, -3]
+WB     [addi x6, x0, 5]: RegWrite=yes ResultSrc=alu x6=0x00000005
+HAZARD EXEC   [sw x7, 0(x5)]: FwdB=M
 
-ASM=addi x7, x6, 6
-FETCH: PC=0x0000001C INSTR=0x00630393
-DECODE [addi x7, x6, 6]: ImmSrc=I
-EXEC [addi x6, x0, -5]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [sw x7, 0(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x6, -3]: ResultSrc=alu RegWrite=yes
+CYCLE 7
+FETCH: PC=0x0000001C
+DECODE [addi x7, x6, 6]: PC=0x00000018 INSTR=0x00630393 ImmSrc=I
+EXEC   [addi x6, x0, -5]: PC=0x00000014 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [sw x7, 0(x5)]: MemWrite=yes MemSize=word Addr=0x20000100 WriteData=0x00000002
+WB     [addi x7, x6, -3]: RegWrite=yes ResultSrc=alu x7=0x00000002
 
-ASM=sw x7, 4(x5)
-FETCH: PC=0x00000020 INSTR=0x0072A223
-DECODE [sw x7, 4(x5)]: ImmSrc=S
-EXEC [addi x7, x6, 6]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x6, x0, -5]:
-WB [sw x7, 0(x5)]: ResultSrc=alu
-HAZARD [addi x7, x6, 6]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=M
+CYCLE 8
+FETCH: PC=0x00000020
+DECODE [sw x7, 4(x5)]: PC=0x0000001C INSTR=0x0072A223 ImmSrc=S
+EXEC   [addi x7, x6, 6]: PC=0x00000018 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x6, x0, -5]
+WB     [sw x7, 0(x5)]
+HAZARD EXEC   [addi x7, x6, 6]: FwdA=M FwdB=M(unused)
 
-ASM=addi x6, x0, 2047
-FETCH: PC=0x00000024 INSTR=0x7FF00313
-DECODE [addi x6, x0, 2047]: ImmSrc=I
-EXEC [sw x7, 4(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x6, 6]:
-WB [addi x6, x0, -5]: ResultSrc=alu RegWrite=yes
-HAZARD [sw x7, 4(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 9
+FETCH: PC=0x00000024
+DECODE [addi x6, x0, 2047]: PC=0x00000020 INSTR=0x7FF00313 ImmSrc=I
+EXEC   [sw x7, 4(x5)]: PC=0x0000001C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x6, 6]
+WB     [addi x6, x0, -5]: RegWrite=yes ResultSrc=alu x6=0xFFFFFFFB
+HAZARD EXEC   [sw x7, 4(x5)]: FwdB=M
 
-ASM=addi x7, x6, 1
-FETCH: PC=0x00000028 INSTR=0x00130393
-DECODE [addi x7, x6, 1]: ImmSrc=I
-EXEC [addi x6, x0, 2047]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [sw x7, 4(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x6, 6]: ResultSrc=alu RegWrite=yes
+CYCLE 10
+FETCH: PC=0x00000028
+DECODE [addi x7, x6, 1]: PC=0x00000024 INSTR=0x00130393 ImmSrc=I
+EXEC   [addi x6, x0, 2047]: PC=0x00000020 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [sw x7, 4(x5)]: MemWrite=yes MemSize=word Addr=0x20000104 WriteData=0x00000001
+WB     [addi x7, x6, 6]: RegWrite=yes ResultSrc=alu x7=0x00000001
 
-ASM=sw x7, 8(x5)
-FETCH: PC=0x0000002C INSTR=0x0072A423
-DECODE [sw x7, 8(x5)]: ImmSrc=S
-EXEC [addi x7, x6, 1]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x6, x0, 2047]:
-WB [sw x7, 4(x5)]: ResultSrc=alu
-HAZARD [addi x7, x6, 1]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
+CYCLE 11
+FETCH: PC=0x0000002C
+DECODE [sw x7, 8(x5)]: PC=0x00000028 INSTR=0x0072A423 ImmSrc=S
+EXEC   [addi x7, x6, 1]: PC=0x00000024 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x6, x0, 2047]
+WB     [sw x7, 4(x5)]
+HAZARD EXEC   [addi x7, x6, 1]: FwdA=M
 
-ASM=addi x6, x0, -2048
-FETCH: PC=0x00000030 INSTR=0x80000313
-DECODE [addi x6, x0, -2048]: ImmSrc=I
-EXEC [sw x7, 8(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x6, 1]:
-WB [addi x6, x0, 2047]: ResultSrc=alu RegWrite=yes
-HAZARD [sw x7, 8(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 12
+FETCH: PC=0x00000030
+DECODE [addi x6, x0, -2048]: PC=0x0000002C INSTR=0x80000313 ImmSrc=I
+EXEC   [sw x7, 8(x5)]: PC=0x00000028 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x6, 1]
+WB     [addi x6, x0, 2047]: RegWrite=yes ResultSrc=alu x6=0x000007FF
+HAZARD EXEC   [sw x7, 8(x5)]: FwdB=M
 
-ASM=addi x7, x6, -1
-FETCH: PC=0x00000034 INSTR=0xFFF30393
-DECODE [addi x7, x6, -1]: ImmSrc=I
-EXEC [addi x6, x0, -2048]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [sw x7, 8(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x6, 1]: ResultSrc=alu RegWrite=yes
+CYCLE 13
+FETCH: PC=0x00000034
+DECODE [addi x7, x6, -1]: PC=0x00000030 INSTR=0xFFF30393 ImmSrc=I
+EXEC   [addi x6, x0, -2048]: PC=0x0000002C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [sw x7, 8(x5)]: MemWrite=yes MemSize=word Addr=0x20000108 WriteData=0x00000800
+WB     [addi x7, x6, 1]: RegWrite=yes ResultSrc=alu x7=0x00000800
 
-ASM=sw x7, 12(x5)
-FETCH: PC=0x00000038 INSTR=0x0072A623
-DECODE [sw x7, 12(x5)]: ImmSrc=S
-EXEC [addi x7, x6, -1]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x6, x0, -2048]:
-WB [sw x7, 8(x5)]: ResultSrc=alu
-HAZARD [addi x7, x6, -1]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
+CYCLE 14
+FETCH: PC=0x00000038
+DECODE [sw x7, 12(x5)]: PC=0x00000034 INSTR=0x0072A623 ImmSrc=S
+EXEC   [addi x7, x6, -1]: PC=0x00000030 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x6, x0, -2048]
+WB     [sw x7, 8(x5)]
+HAZARD EXEC   [addi x7, x6, -1]: FwdA=M
 
-ASM=addi x6, x0, 0
-FETCH: PC=0x0000003C INSTR=0x00000313
-DECODE [addi x6, x0, 0]: ImmSrc=I
-EXEC [sw x7, 12(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x6, -1]:
-WB [addi x6, x0, -2048]: ResultSrc=alu RegWrite=yes
-HAZARD [sw x7, 12(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 15
+FETCH: PC=0x0000003C
+DECODE [addi x6, x0, 0]: PC=0x00000038 INSTR=0x00000313 ImmSrc=I
+EXEC   [sw x7, 12(x5)]: PC=0x00000034 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x6, -1]
+WB     [addi x6, x0, -2048]: RegWrite=yes ResultSrc=alu x6=0xFFFFF800
+HAZARD EXEC   [sw x7, 12(x5)]: FwdB=M
 
-ASM=addi x7, x6, 0
-FETCH: PC=0x00000040 INSTR=0x00030393
-DECODE [addi x7, x6, 0]: ImmSrc=I
-EXEC [addi x6, x0, 0]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [sw x7, 12(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x6, -1]: ResultSrc=alu RegWrite=yes
+CYCLE 16
+FETCH: PC=0x00000040
+DECODE [addi x7, x6, 0]: PC=0x0000003C INSTR=0x00030393 ImmSrc=I
+EXEC   [addi x6, x0, 0]: PC=0x00000038 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [sw x7, 12(x5)]: MemWrite=yes MemSize=word Addr=0x2000010C WriteData=0xFFFFF7FF
+WB     [addi x7, x6, -1]: RegWrite=yes ResultSrc=alu x7=0xFFFFF7FF
 
-ASM=sw x7, 16(x5)
-FETCH: PC=0x00000044 INSTR=0x0072A823
-DECODE [sw x7, 16(x5)]: ImmSrc=S
-EXEC [addi x7, x6, 0]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x6, x0, 0]:
-WB [sw x7, 12(x5)]: ResultSrc=alu
-HAZARD [addi x7, x6, 0]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
+CYCLE 17
+FETCH: PC=0x00000044
+DECODE [sw x7, 16(x5)]: PC=0x00000040 INSTR=0x0072A823 ImmSrc=S
+EXEC   [addi x7, x6, 0]: PC=0x0000003C SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x6, x0, 0]
+WB     [sw x7, 12(x5)]
+HAZARD EXEC   [addi x7, x6, 0]: FwdA=M
 
-ASM=addi x7, x0, -123
-FETCH: PC=0x00000048 INSTR=0xF8500393
-DECODE [addi x7, x0, -123]: ImmSrc=I
-EXEC [sw x7, 16(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x6, 0]:
-WB [addi x6, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [sw x7, 16(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 18
+FETCH: PC=0x00000048
+DECODE [addi x7, x0, -123]: PC=0x00000044 INSTR=0xF8500393 ImmSrc=I
+EXEC   [sw x7, 16(x5)]: PC=0x00000040 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x6, 0]
+WB     [addi x6, x0, 0]: RegWrite=yes ResultSrc=alu x6=0x00000000
+HAZARD EXEC   [sw x7, 16(x5)]: FwdB=M
 
-ASM=sw x7, 20(x5)
-FETCH: PC=0x0000004C INSTR=0x0072AA23
-DECODE [sw x7, 20(x5)]: ImmSrc=S
-EXEC [addi x7, x0, -123]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [sw x7, 16(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x6, 0]: ResultSrc=alu RegWrite=yes
+CYCLE 19
+FETCH: PC=0x0000004C
+DECODE [sw x7, 20(x5)]: PC=0x00000048 INSTR=0x0072AA23 ImmSrc=S
+EXEC   [addi x7, x0, -123]: PC=0x00000044 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [sw x7, 16(x5)]: MemWrite=yes MemSize=word Addr=0x20000110 WriteData=0x00000000
+WB     [addi x7, x6, 0]: RegWrite=yes ResultSrc=alu x7=0x00000000
 
-ASM=beq x0, x0, 0
-FETCH: PC=0x00000050 INSTR=0x00000063
-DECODE [beq x0, x0, 0]: ImmSrc=B BranchOp=eq
-EXEC [sw x7, 20(x5)]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [addi x7, x0, -123]:
-WB [sw x7, 16(x5)]: ResultSrc=alu
-HAZARD [sw x7, 20(x5)]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=rf FwdB=M
+CYCLE 20
+FETCH: PC=0x00000050
+DECODE [beq x0, x0, 0]: PC=0x0000004C INSTR=0x00000063 ImmSrc=B BranchOp=eq
+EXEC   [sw x7, 20(x5)]: PC=0x00000048 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [addi x7, x0, -123]
+WB     [sw x7, 16(x5)]
+HAZARD EXEC   [sw x7, 20(x5)]: FwdB=M
 
 TRACE: TotalCycles=21
 
-ASM=unknown
-FETCH: PC=0x00000054 INSTR=0x00000000
-DECODE [---]: ImmSrc=I
-EXEC [beq x0, x0, 0]: SrcA=rs1 ALUSrc=rs2 ALUControl=sub Zero=taken PCSrc=target
-MEM [sw x7, 20(x5)]: MemWrite=yes MemSize=word
-WB [addi x7, x0, -123]: ResultSrc=alu RegWrite=yes
-HAZARD [beq x0, x0, 0]: StallF=run StallD=run FlushD=flush FlushE=flush FwdA=rf FwdB=rf
+CYCLE 21
+FETCH: PC=0x00000054
+DECODE [---]
+EXEC   [beq x0, x0, 0]: PC=0x0000004C SrcA=rs1 ALUSrc=rs2 ALUControl=sub Zero=taken PCSrc=target
+MEM    [sw x7, 20(x5)]: MemWrite=yes MemSize=word Addr=0x20000114 WriteData=0xFFFFFF85
+WB     [addi x7, x0, -123]: RegWrite=yes ResultSrc=alu x7=0xFFFFFF85
+HAZARD EXEC   [beq x0, x0, 0]: FlushD FlushE (taken; bubbles replace the instructions in DECODE and FETCH)
 
-ASM=unknown
-FETCH: PC=0x0000004C INSTR=0x00000000
-DECODE [addi x0, x0, 0]: ImmSrc=I
-EXEC [---]: SrcA=rs1 ALUSrc=rs2 ALUControl=add
-MEM [beq x0, x0, 0]:
-WB [sw x7, 20(x5)]: ResultSrc=alu
+CYCLE 22
+FETCH: PC=0x0000004C
+DECODE [---]
+EXEC   [---]
+MEM    [beq x0, x0, 0]
+WB     [sw x7, 20(x5)]
 
-ASM=beq x0, x0, 0
-FETCH: PC=0x00000050 INSTR=0x00000063
-DECODE [beq x0, x0, 0]: ImmSrc=B BranchOp=eq
-EXEC [addi x0, x0, 0]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [---]:
-WB [beq x0, x0, 0]: ResultSrc=alu
-<repo_root>/sim/tb_minrv32.vhd:784:5:@295ns:(report note): TEST PASSED
+CYCLE 23
+FETCH: PC=0x00000050
+DECODE [beq x0, x0, 0]: PC=0x0000004C INSTR=0x00000063 ImmSrc=B BranchOp=eq
+EXEC   [---]
+MEM    [---]
+WB     [beq x0, x0, 0]
+<repo_root>/sim/tb_minrv32.vhd:804:5:@295ns:(report note): TEST PASSED
 simulation stopped @295ns with status 0

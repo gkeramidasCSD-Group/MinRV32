@@ -32,7 +32,7 @@ Builds and runs a single ISA test (assembly `.S` or C `.c`) using GHDL.
 - Compares the signature written by the DUT to `tests/isa/<name>.sig`, failing fast on mismatches.
 - Adjustable knobs: `GHDL` (binary path), `GHDL_STD` (e.g., `--std=08`), `MAX_CYCLES` (simulation runtime budget), and `FORWARDING_ENABLE` (set to `false` to force stall-only hazards) can be overridden via the environment. Use `VERBOSE=1` (or `--verbose`) to echo the underlying GHDL commands.
 - GHDL work libraries/elaboration binaries are written under `build/ghdl/` by default (override with `GHDL_WORKDIR`) to keep the repo root clean and to avoid collisions when running multiple tests in parallel.
-- Optional flags: `--trace` prints per-instruction decode/control traces (including hazard stall/flush/forward decisions when they occur); `--fst`/`--vcd`/`--wave` dumps waveforms under `build/waves/`.
+- Optional flags: `--trace` prints the [pipeline trace](pipeline_trace.md); `--fst`/`--vcd`/`--wave` dumps waveforms under `build/waves/`.
 - When authoring a new test, generate its `tests/isa/<name>.sig` with [`gen_golden.sh`](#gen_goldensh) (Spike) before rerunning for regressions.
 
 Usage:

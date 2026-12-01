@@ -205,21 +205,12 @@ set_property generic \
 words. The Tcl driver \texttt{scripts/vivado\_project.tcl} computes this
 automatically by counting non-blank lines in the \texttt{.sig} file.
 
-\subsection{Optional: per-instruction trace wrapper}
-For a more didactic simulation transcript, the project includes a
-simulation-only wrapper around \texttt{rtl/top.vhd}, which lets the testbench
-print decoded assembly and key control choices. In Vivado, add
-\texttt{sim/top\_trace.vhd} to the simulation sources only; the synthesizable
-RTL is simulated unchanged.
-
-When the hazard unit takes action (stall/flush/forward), the trace also prints
-a \texttt{HAZARD:} line with the stall/flush decisions and the forwarding
-selects:
-\begin{lstlisting}[style=minrv]
-HAZARD: StallF=stall StallD=stall FlushD=keep FlushE=flush FwdA=rf FwdB=rf
-\end{lstlisting}
-\noindent
-\texttt{FwdA/FwdB} select \texttt{rf}, \texttt{M}, or \texttt{W}.
+\subsection{Optional: pipeline trace}
+The pipeline trace (Section~\ref{sec:pipeline-trace}) is also available in the
+Vivado simulator. The testbench reads the signals through
+\texttt{sim/top\_trace.vhd}, a simulation-only wrapper around
+\texttt{rtl/top.vhd}; the synthesizable RTL is simulated unchanged. Set the
+generic \texttt{TRACE\_ENABLE=true} on \texttt{sim\_1} to turn it on.
 
 \subsection{Expected warnings}
 Because the simple memories mask addresses down to their depth, Vivado may warn

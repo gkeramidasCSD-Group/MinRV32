@@ -62,9 +62,9 @@ For install commands on Ubuntu 24.04, with or without `sudo`, see [Prerequisites
    ./scripts/view_wave.sh build/waves/addi_only.fst
    ```
 
-   The `--trace` flag prints a per-instruction trace showing the decoded
-   assembly, control signal selections at each pipeline stage, and hazard unit
-   decisions. Combine it with `--fst` to get both console trace and waveforms.
+   The `--trace` flag prints what is in every pipeline stage in every clock
+   cycle: the instruction, its control signals, and the decisions of the hazard
+   unit (see [Reading the pipeline trace](docs/pipeline_trace.md)). Combine it with `--fst` to get both console trace and waveforms.
 
 3. **Run a freestanding C test (correctness via `.sig`, per-instruction trace + waves)**
 
@@ -144,6 +144,7 @@ Simulation + tests (how you validate it):
 
 - [Instruction tests](docs/instruction_tests.md)
 - [Official RISC-V tests](docs/riscv_tests.md) - run the `rv32ui` programs of riscv-tests; 40 of 42 pass, and why the other two cannot.
+- [Reading the pipeline trace](docs/pipeline_trace.md) - what every line of `--trace` means, with a program explained cycle by cycle.
 - [Scripts overview](docs/scripts.md)
 - [Manual testing](docs/manual_testing.md) - run every test by hand and check the results that open in a window (waveforms, schematics, DigitalJS, Vivado). `scripts/health_check.sh` runs the terminal tests automatically.
 

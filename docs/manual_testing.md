@@ -44,16 +44,16 @@ writes.
 |---|---------|-------------------------|
 | 1 | `./scripts/build_prog.sh tests/isa/full_core.c full_core` | A `Sizes:` block, and no line that starts with `error:` |
 | 2 | `./scripts/run_unit_tests.sh` | `Results: 6 passed, 0 failed out of 6 testbenches.` |
-| 3 | `./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` |
+| 3 | `./scripts/run_tests.sh` | `Results: 13 passed, 0 failed out of 13 tests.` |
 | 4 | `./scripts/run_test.sh full_core` | `TEST PASSED` and `simulation stopped @28235ns with status 0` |
-| 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `ASM=`, `FETCH:`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |
-| 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` (the core uses stalls instead of forwarding) |
-| 7 | `./scripts/check_goldens.sh` | `Results: 12 match, 0 differ out of 12 golden files.` |
+| 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `CYCLE`, `FETCH`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |
+| 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 13 passed, 0 failed out of 13 tests.` (the core uses stalls instead of forwarding) |
+| 7 | `./scripts/check_goldens.sh` | `Results: 13 match, 0 differ out of 13 golden files.` |
 | 7a | `./scripts/run_riscv_tests.sh` | `Results: 40 passed, 2 expected failures, 0 failed out of 42 tests.` (needs `git submodule update --init`) |
 | 8 | `./scripts/gen_schematic.sh --all` | `Done: 24 generated, 0 failed.` (one schematic per entity in `rtl/`) |
 | 9 | `./scripts/gen_schematic.sh --digitaljs alu` | `Done: 1 generated, 0 failed.` |
 | 10 | `./scripts/gen_schematic.sh --digitaljs --mem-init imem_dp=build/full_core.text.hex --mem-init dmem=build/full_core.data.hex top` | A line `[INIT] imem_dp...: 173 word(s) loaded`, four `[INIT] dmem...` lines, and `Done: 1 generated, 0 failed.` |
-| 11 | `make -C latex pdf` | `Output written on main.pdf (47 pages ...)` |
+| 11 | `make -C latex pdf` | `Output written on main.pdf (49 pages ...)` |
 | 12 | `./scripts/clean.sh` | `Removed <repo_root>/build` |
 
 Notes:
@@ -69,15 +69,15 @@ Notes:
   the new file.
 - Run step 12 only after Part 2, because Part 2 opens files in `build/`.
 
-The first cycles of step 5 look like this (`[---]` is an empty pipeline slot):
+The first cycles of step 5 look like this (`[---]` is a bubble, an empty pipeline slot):
 
 ```
-ASM=lui x5, 0x20000000
-FETCH: PC=0x00000004 INSTR=0x200002B7
-DECODE [lui x5, 0x20000000]: ImmSrc=U
-EXEC [addi x0, x0, 0]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [---]:
-WB [---]: ResultSrc=alu
+CYCLE 1
+FETCH: PC=0x00000004
+DECODE [lui x5, 0x20000]: PC=0x00000000 INSTR=0x200002B7 ImmSrc=U
+EXEC   [---]
+MEM    [---]
+WB     [---]
 ```
 
 ---
@@ -172,7 +172,7 @@ browser and upload a file.
 
 ### 5. Manual PDF
 
-After Part 1, step 11, open `latex/manual/main.pdf`. It must have 47 pages,
+After Part 1, step 11, open `latex/manual/main.pdf`. It must have 49 pages,
 and the table of contents must have no `??` marks (a `??` is a broken
 cross-reference).
 

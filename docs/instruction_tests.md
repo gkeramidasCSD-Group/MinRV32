@@ -25,6 +25,7 @@ See [Scripts overview](scripts.md) for a quick reference of every helper script.
 ## Available smoke tests
 
 - `addi_only` - minimal first test; exercises only ADDI.
+- `pipeline_demo` - forwarding, a load-use stall and a taken branch in nine instructions; its trace is explained in [Reading the pipeline trace](pipeline_trace.md).
 - `alu_ops` and `alu_imm` - cover the OP/OP-IMM arithmetic-logical instructions.
 - `load_store` - exercises byte/half/word loads plus SB/SH/SW alignment.
 - `lui_auipc` - verifies absolute and PC-relative address materialization.
@@ -51,79 +52,30 @@ The script compiles the C file, converts it to instruction/data hex images, laun
 
 Once a test passes under GHDL, you can also load the same `build/full_core.text.hex` / `build/full_core.data.hex` images into an interactive DigitalJS schematic of the full pipeline and step through it cycle-by-cycle in the browser. See [Learning path -- step 5](learning_path.md#5-step-through-the-full-pipeline-in-digitaljs-with-firmware-loaded) and [Scripts overview -- memory initialization for DigitalJS](scripts.md#memory-initialization-for-digitaljs).
 
-## Optional per-instruction trace logging
+## Optional pipeline trace
 
-The testbench can emit a per-cycle pipeline snapshot that shows the state of
-all five pipeline stages simultaneously. Each trace block is printed once per
-clock cycle and contains lines from **different** pipeline stages -- meaning
-different instructions appear on different lines of the same block. This uses
-a simulation-only wrapper (`sim/top_trace.vhd`) around `rtl/top.vhd`, so the
-synthesizable RTL remains unchanged.
-
-Enable tracing with `--trace`:
+The testbench can print what is in every pipeline stage, in every clock cycle:
 
 ```
-scripts/run_test.sh --trace full_core
+./scripts/run_test.sh --trace pipeline_demo
 ```
+
+```
+CYCLE 3
+FETCH: PC=0x0000000C
+DECODE [lw x6, 0(x5)]: PC=0x00000008 INSTR=0x0002A303 ImmSrc=I
+EXEC   [addi x5, x5, 256]: PC=0x00000004 SrcA=rs1 ALUSrc=imm ALUControl=add
+MEM    [lui x5, 0x20000]
+WB     [---]
+HAZARD EXEC   [addi x5, x5, 256]: FwdA=M
+```
+
+Each line is one stage, so each line shows another instruction. The `HAZARD`
+lines show forwarding, stalls and flushes. [Reading the pipeline trace](pipeline_trace.md)
+explains every field and goes through a program cycle by cycle.
 
 The GHDL compile list already includes the trace wrapper, but if you run GHDL
 manually ensure `sim/top_trace.vhd` is compiled before `sim/tb_minrv32.vhd`.
-
-### Understanding the trace: annotated pipeline snapshot
-
-Each trace block is a snapshot of the pipeline at one clock edge. The lines
-tap **different pipeline stages**, and each line is annotated with the
-instruction that is actually **in** that stage:
-
-| Trace line | Pipeline stage | Signal source |
-|---|---|---|
-| `ASM=` + `FETCH:` | Fetch/Decode boundary | InstrD, PCF |
-| `DECODE [instr]:` | Decode (D) | ImmSrcD, BranchOpD, JumpD/JalrD |
-| `EXEC [instr]:` | Execute (E) | SrcASelE, ALUSrcBE, ALUControlE |
-| `MEM [instr]:` | Memory (M) | MemWriteM, MemReadM, MemSizeM |
-| `WB [instr]:` | Writeback (W) | ResultSrcW, RegWriteW |
-| `HAZARD [instr]:` | Hazard unit (E) | ForwardAE, ForwardBE, StallF/D, FlushD/E |
-
-The `[instr]` annotation on each line shows exactly which instruction occupies
-that pipeline stage. Flushed/empty pipeline slots appear as `[---]`. The
-`HAZARD:` line is annotated with the E-stage instruction because forwarding
-and stall decisions are made for the instruction in Execute.
-
-### Worked example
-
-Given these instructions in program order:
-
-```
-0x00: lui x5, 0x20000000        (instr 1)
-0x04: addi x5, x5, 256          (instr 2)
-0x08: addi x6, x0, 5            (instr 3)
-```
-
-When instr 3 enters Decode, the trace block is:
-
-```
-ASM=addi x6, x0, 5
-FETCH: PC=0x0000000C INSTR=0x00500313
-DECODE [addi x6, x0, 5]: ImmSrc=I
-EXEC [addi x5, x5, 256]: SrcA=rs1 ALUSrc=imm ALUControl=add
-MEM [lui x5, 0x20000000]:
-WB [addi x0, x0, 0]: ResultSrc=alu RegWrite=yes
-HAZARD [addi x5, x5, 256]: StallF=run StallD=run FlushD=keep FlushE=keep FwdA=M FwdB=rf
-```
-
-The `HAZARD [addi x5, x5, 256]: FwdA=M` means: `addi x5, x5, 256` is in the
-Execute stage and needs `x5` from its rs1. `lui x5` is in the Memory stage
-and has the result, so the hazard unit forwards from M.
-
-### Hazard signal reference
-
-The `HAZARD:` line is only printed when at least one field is non-default:
-
-- `StallF/StallD`: `stall` freezes Fetch/Decode; `run` allows them to advance.
-- `FlushD/FlushE`: `flush` inserts a bubble/NOP; `keep` leaves the stage intact.
-- `FwdA/FwdB`: `rf` uses regfile operands, `M` forwards from Memory stage, `W` forwards from Writeback stage.
-
-Each trace block is separated from other simulator output by a blank line.
 
 ## Waveform dumps (GTKWave)
 

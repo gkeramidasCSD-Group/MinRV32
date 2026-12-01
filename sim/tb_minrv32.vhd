@@ -157,6 +157,12 @@ architecture sim of tb_minrv32 is
   signal instr_m_dbg     : word_t := (others => '0');
   signal instr_w_dbg     : word_t := (others => '0');
 
+  -- PCs and the register write of the later stages (trace only).
+  signal pc_d_dbg        : word_t := (others => '0');
+  signal pc_e_dbg        : word_t := (others => '0');
+  signal rd_w_dbg        : std_logic_vector(4 downto 0) := (others => '0');
+  signal result_w_dbg    : word_t := (others => '0');
+
   -- '1' while the core is in the final loop of the program.
   signal self_loop_dbg   : std_logic := '0';
 
@@ -252,15 +258,6 @@ architecture sim of tb_minrv32 is
     return to_integer(imm);
   end function;
 
-  -- U-type immediate: instr[31:12] placed in bits [31:12], lower 12 bits zero.
-  -- Returns a full 32-bit word so the trace can print it in hex.
-  function imm_u_hex(instr : word_t) return word_t is
-    variable imm : word_t := (others => '0');
-  begin
-    imm(31 downto 12) := instr(31 downto 12);
-    return imm;
-  end function;
-
   -- True for the instructions that the core implements, and for FENCE: on a
   -- single in-order core with one memory port, doing nothing is correct for it.
   function is_supported(instr : word_t) return boolean is
@@ -321,12 +318,12 @@ architecture sim of tb_minrv32 is
         write(l, string'("lui "));
         write_reg(l, rd);
         write(l, string'(", 0x"));
-        write(l, to_hstring(imm_u_hex(instr)));
+        write(l, to_hstring(instr(31 downto 12)));
       when "0010111" =>  -- AUIPC
         write(l, string'("auipc "));
         write_reg(l, rd);
         write(l, string'(", 0x"));
-        write(l, to_hstring(imm_u_hex(instr)));
+        write(l, to_hstring(instr(31 downto 12)));
       when "1101111" =>  -- JAL
         write(l, string'("jal "));
         write_reg(l, rd);
@@ -590,11 +587,30 @@ architecture sim of tb_minrv32 is
     end if;
   end procedure;
 
-  -- Write a stage annotation " [instruction]" to the trace line. Flushed
-  -- pipeline slots (all-zero instruction word) are shown as "---".
-  procedure write_stage_instr(l : inout line; instr : word_t) is
+  -- True when the instruction reads rs1 / rs2. The other instructions have
+  -- immediate bits in that field, which can look like a register number.
+  function uses_rs1(instr : word_t) return boolean is
   begin
-    write(l, string'(" ["));
+    case instr(6 downto 0) is
+      when "1100111" | "1100011" | "0000011" | "0100011" | "0010011" | "0110011" =>
+        return true;
+      when others =>
+        return false;
+    end case;
+  end function;
+
+  function uses_rs2(instr : word_t) return boolean is
+  begin
+    return instr(6 downto 0) = "1100011" or instr(6 downto 0) = "0100011"
+           or instr(6 downto 0) = "0110011";
+  end function;
+
+  -- Start the line of a stage: "EXEC   [instruction]", or "EXEC   [---]" when the
+  -- stage holds a bubble (all-zero instruction word).
+  procedure write_stage(l : inout line; stage : string; instr : word_t) is
+  begin
+    write(l, stage, left, 7);
+    write(l, string'("["));
     if instr = x"00000000" then
       write(l, string'("---"));
     else
@@ -722,7 +738,11 @@ begin
       instr_e_dbg      => instr_e_dbg,
       instr_m_dbg      => instr_m_dbg,
       instr_w_dbg      => instr_w_dbg,
-      self_loop_dbg    => self_loop_dbg
+      self_loop_dbg    => self_loop_dbg,
+      pc_d_dbg         => pc_d_dbg,
+      pc_e_dbg         => pc_e_dbg,
+      rd_w_dbg         => rd_w_dbg,
+      result_w_dbg     => result_w_dbg
     );
 
   -- Mirror writes into a local DMEM view so signature checks can see the
@@ -804,86 +824,129 @@ begin
     wait;
   end process;
 
-  -- Per-instruction trace printer. On every rising clock edge (when
-  -- TRACE_ENABLE=true and reset is released), prints a multi-line block:
-  --   ASM=<disassembled instruction>
-  --   FETCH:  PC and raw instruction word
-  --   DECODE: immediate format, branch op, jump type (if active)
-  --   EXEC:   ALU-A source, ALU-B source, ALU op, branch/PCSrc (if taken)
-  --   MEM:    read/write enables, access size, unsigned flag (if active)
-  --   WB:     result source mux, register write enable
-  --   HAZARD: stall/flush/forward decisions (only when non-default)
+  -- Pipeline trace printer. When TRACE_ENABLE is true, prints one block per
+  -- clock cycle, with one line per stage:
+  --   CYCLE:  number of the cycle since reset
+  --   FETCH:  address that is being fetched; the instruction arrives in Decode
+  --           one cycle later, because IMEM is a synchronous memory
+  --   DECODE: instruction, its PC and encoding, immediate format, branch/jump
+  --   EXEC:   operand sources, ALU operation, branch decision
+  --   MEM:    data memory access
+  --   WB:     register write
+  --   HAZARD: one line per decision of the hazard unit (forward, stall, flush)
+  -- The values are sampled at the clock edge that ends the cycle, so they are
+  -- the settled values of that cycle. A bubble is shown as [---], without control
+  -- values, because they have no effect.
   trace_proc : process(clk)
-    variable l_asm   : line;
-    variable l_fetch : line;
-    variable l_dec   : line;
-    variable l_exe   : line;
-    variable l_mem   : line;
-    variable l_wb    : line;
-    variable l_haz   : line;
-    variable blank   : line;
+    variable l : line;
+
+    procedure hazard_start(name : string; instr : word_t) is
+    begin
+      write(l, string'("HAZARD "));
+      write_stage(l, name, instr);
+      write(l, string'(":"));
+    end procedure;
+
+    -- Append " FwdA=M", with a note when the instruction does not use the operand.
+    procedure write_forward(name : string; sel : std_logic_vector(1 downto 0); used : boolean) is
+    begin
+      if sel /= "00" then
+        write_kv(l, name, forward_sel_name(sel));
+        if not used then
+          write(l, string'("(unused)"));
+        end if;
+      end if;
+    end procedure;
   begin
     if rising_edge(clk) then
       if rst = '0' and TRACE_ENABLE then
-        writeline(output, blank);
-        write(l_asm, string'("ASM="));
-        write_asm(l_asm, instr_dbg);
-        writeline(output, l_asm);
+        writeline(output, l);
+        write(l, string'("CYCLE "));
+        write(l, cycle_count);
+        writeline(output, l);
 
-        write(l_fetch, string'("FETCH: PC=0x"));
-        write(l_fetch, to_hstring(pc_dbg));
-        write(l_fetch, string'(" INSTR=0x"));
-        write(l_fetch, to_hstring(instr_dbg));
-        writeline(output, l_fetch);
+        write(l, string'("FETCH: PC=0x"));
+        write(l, to_hstring(pc_dbg));
+        writeline(output, l);
 
-        write(l_dec, string'("DECODE"));
-        write_stage_instr(l_dec, instr_d_dbg);
-        write(l_dec, string'(": ImmSrc="));
-        write(l_dec, imm_src_name(imm_src_dbg));
-        write_kv_if(l_dec, branch_op_dbg /= BR_NONE, "BranchOp", branch_op_name(branch_op_dbg));
-        write_kv_if(l_dec, jump_dbg = '1', "Jump", jump_name(jump_dbg, jalr_dbg));
-        writeline(output, l_dec);
-
-        write(l_exe, string'("EXEC"));
-        write_stage_instr(l_exe, instr_e_dbg);
-        write(l_exe, string'(": SrcA="));
-        write(l_exe, src_a_name(src_a_sel_dbg));
-        write_kv(l_exe, "ALUSrc", sl_name(alu_src_dbg, "imm", "rs2"));
-        write_kv(l_exe, "ALUControl", alu_control_name(alu_control_dbg));
-        write_kv_if(l_exe, branch_taken_dbg = '1', "Zero", "taken");
-        write_kv_if(l_exe, pc_src_dbg = '1', "PCSrc", "target");
-        writeline(output, l_exe);
-
-        write(l_mem, string'("MEM"));
-        write_stage_instr(l_mem, instr_m_dbg);
-        write(l_mem, string'(":"));
-        write_kv_if(l_mem, mem_read_dbg = '1', "MemRead", "yes");
-        write_kv_if(l_mem, mem_write_dbg = '1', "MemWrite", "yes");
-        write_kv_if(l_mem, (mem_read_dbg = '1') or (mem_write_dbg = '1'),
-                    "MemSize", mem_size_name(mem_size_dbg));
-        write_kv_if(l_mem, mem_unsigned_dbg = '1', "MemUnsigned", "unsigned");
-        writeline(output, l_mem);
-
-        write(l_wb, string'("WB"));
-        write_stage_instr(l_wb, instr_w_dbg);
-        write(l_wb, string'(": ResultSrc="));
-        write(l_wb, result_src_name(result_src_dbg));
-        write_kv_if(l_wb, reg_write_dbg = '1', "RegWrite", "yes");
-        writeline(output, l_wb);
-
-        if (stall_f_dbg = '1') or (stall_d_dbg = '1') or (flush_d_dbg = '1') or (flush_e_dbg = '1') or
-           (forward_a_dbg /= "00") or (forward_b_dbg /= "00") then
-          write(l_haz, string'("HAZARD"));
-          write_stage_instr(l_haz, instr_e_dbg);
-          write(l_haz, string'(":"));
-          write_kv(l_haz, "StallF", sl_name(stall_f_dbg, "stall", "run"));
-          write_kv(l_haz, "StallD", sl_name(stall_d_dbg, "stall", "run"));
-          write_kv(l_haz, "FlushD", sl_name(flush_d_dbg, "flush", "keep"));
-          write_kv(l_haz, "FlushE", sl_name(flush_e_dbg, "flush", "keep"));
-          write_kv(l_haz, "FwdA", forward_sel_name(forward_a_dbg));
-          write_kv(l_haz, "FwdB", forward_sel_name(forward_b_dbg));
-          writeline(output, l_haz);
+        write_stage(l, "DECODE", instr_d_dbg);
+        if instr_d_dbg /= x"00000000" then
+          write(l, string'(": PC=0x"));
+          write(l, to_hstring(pc_d_dbg));
+          write(l, string'(" INSTR=0x"));
+          write(l, to_hstring(instr_d_dbg));
+          write_kv(l, "ImmSrc", imm_src_name(imm_src_dbg));
+          write_kv_if(l, branch_op_dbg /= BR_NONE, "BranchOp", branch_op_name(branch_op_dbg));
+          write_kv_if(l, jump_dbg = '1', "Jump", jump_name(jump_dbg, jalr_dbg));
         end if;
+        writeline(output, l);
+
+        write_stage(l, "EXEC", instr_e_dbg);
+        if instr_e_dbg /= x"00000000" then
+          write(l, string'(": PC=0x"));
+          write(l, to_hstring(pc_e_dbg));
+          write_kv(l, "SrcA", src_a_name(src_a_sel_dbg));
+          write_kv(l, "ALUSrc", sl_name(alu_src_dbg, "imm", "rs2"));
+          write_kv(l, "ALUControl", alu_control_name(alu_control_dbg));
+          write_kv_if(l, branch_taken_dbg = '1', "Zero", "taken");
+          write_kv_if(l, pc_src_dbg = '1', "PCSrc", "target");
+        end if;
+        writeline(output, l);
+
+        write_stage(l, "MEM", instr_m_dbg);
+        if (mem_read_dbg = '1') or (mem_write_dbg = '1') then
+          write(l, string'(":"));
+          write_kv_if(l, mem_read_dbg = '1', "MemRead", "yes");
+          write_kv_if(l, mem_write_dbg = '1', "MemWrite", "yes");
+          write_kv(l, "MemSize", mem_size_name(mem_size_dbg));
+          write_kv_if(l, mem_unsigned_dbg = '1', "MemUnsigned", "unsigned");
+          write(l, string'(" Addr=0x"));
+          write(l, to_hstring(data_adr));
+          if mem_write_dbg = '1' then
+            write(l, string'(" WriteData=0x"));
+            write(l, to_hstring(write_data));
+          end if;
+        end if;
+        writeline(output, l);
+
+        write_stage(l, "WB", instr_w_dbg);
+        if instr_w_dbg /= x"00000000" and reg_write_dbg = '1' then
+          write(l, string'(": RegWrite=yes"));
+          write_kv(l, "ResultSrc", result_src_name(result_src_dbg));
+          write(l, string'(" "));
+          write_reg(l, to_integer(unsigned(rd_w_dbg)));
+          if rd_w_dbg = "00000" then
+            write(l, string'(" (ignored)"));
+          else
+            write(l, string'("=0x"));
+            write(l, to_hstring(result_w_dbg));
+          end if;
+        end if;
+        writeline(output, l);
+
+        if (forward_a_dbg /= "00") or (forward_b_dbg /= "00") then
+          hazard_start("EXEC", instr_e_dbg);
+          write_forward("FwdA", forward_a_dbg, uses_rs1(instr_e_dbg));
+          write_forward("FwdB", forward_b_dbg, uses_rs2(instr_e_dbg));
+          writeline(output, l);
+        end if;
+        if stall_d_dbg = '1' then
+          hazard_start("DECODE", instr_d_dbg);
+          write(l, string'(" StallF StallD FlushE (wait for an operand; a bubble enters EXEC)"));
+          writeline(output, l);
+        end if;
+        if pc_src_dbg = '1' then
+          hazard_start("EXEC", instr_e_dbg);
+          write(l, string'(" FlushD FlushE (taken; bubbles replace the instructions in DECODE and FETCH)"));
+          writeline(output, l);
+        end if;
+
+        -- The trace names the signals of each decision. Check that the hazard
+        -- unit really asserts them together, as the text says.
+        assert stall_f_dbg = stall_d_dbg and flush_d_dbg = pc_src_dbg and
+               flush_e_dbg = (stall_d_dbg or pc_src_dbg)
+          report "trace: unexpected combination of stall and flush signals"
+          severity error;
       end if;
     end if;
   end process;

@@ -16,5 +16,5 @@ Sizes:
   - text/rodata: 132 bytes (33 words)  [IMEM capacity: 8192 bytes]
   - data image : 0 bytes (0 words, from the start of DMEM)  [DMEM capacity: 8192 bytes]
 
-<repo_root>/sim/tb_minrv32.vhd:784:5:@3445ns:(report note): TEST PASSED
+<repo_root>/sim/tb_minrv32.vhd:804:5:@3445ns:(report note): TEST PASSED
 simulation stopped @3445ns with status 0

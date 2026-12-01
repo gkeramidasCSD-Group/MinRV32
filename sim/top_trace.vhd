@@ -69,6 +69,12 @@ entity top_trace is
     instr_e_dbg     : out std_logic_vector(31 downto 0);
     instr_m_dbg     : out std_logic_vector(31 downto 0);
     instr_w_dbg     : out std_logic_vector(31 downto 0);
+    -- PC of the instruction in Decode and in Execute.
+    pc_d_dbg        : out std_logic_vector(31 downto 0);
+    pc_e_dbg        : out std_logic_vector(31 downto 0);
+    -- Register write in Writeback.
+    rd_w_dbg        : out std_logic_vector(4 downto 0);
+    result_w_dbg    : out std_logic_vector(31 downto 0);
     -- '1' while the instruction in Execute is a taken jump or branch to itself
     -- (the final loop that ends every test program).
     self_loop_dbg   : out std_logic
@@ -77,6 +83,8 @@ end entity top_trace;
 
 architecture structural of top_trace is
   signal flush_e : std_logic;
+  signal bubble_d   : std_logic;
+  signal imem_instr : word_t;
   signal instr_d : word_t;
   signal instr_e : word_t;
   signal instr_m : word_t;
@@ -140,7 +148,12 @@ begin
   forward_a_dbg    <= <<signal top_inst.rvpipe_inst.haz_forward_a_ex : std_logic_vector(1 downto 0)>>;
   forward_b_dbg    <= <<signal top_inst.rvpipe_inst.haz_forward_b_ex : std_logic_vector(1 downto 0)>>;
 
-  instr_d          <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.imem_instr_id : word_t>>;
+  bubble_d         <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.flush_d_hold : std_logic>>;
+  imem_instr       <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.imem_instr_id : word_t>>;
+
+  pc_d_dbg         <= <<signal top_inst.rvpipe_inst.datapath_inst.pc_d_i : word_t>>;
+  rd_w_dbg         <= <<signal top_inst.rvpipe_inst.rd_w : std_logic_vector(4 downto 0)>>;
+  result_w_dbg     <= <<signal top_inst.rvpipe_inst.datapath_inst.wb_result_w_i : word_t>>;
 
   flush_e_dbg <= flush_e;
   pc_src_dbg  <= pc_src;
@@ -165,8 +178,12 @@ begin
   -- ==========================================================================
   -- Trace-only instruction tracking. The core does not carry the instruction
   -- word past Decode, so these registers do it here, with the same flush as the
-  -- real D->E pipeline registers. A flushed slot is shown as zero.
+  -- real D->E pipeline registers. A bubble is marked as zero. In Decode the core
+  -- uses a NOP (addi x0, x0, 0) as the bubble; marking it here keeps it apart from
+  -- a NOP of the program in all later stages.
   -- ==========================================================================
+  instr_d <= (others => '0') when bubble_d = '1' else imem_instr;
+
   de_instr_trace_reg : entity work.pipe_reg
     generic map (WIDTH => 32)
     port map (clk => clk, rst => reset, flush => flush_e, stall => '0',
@@ -182,6 +199,7 @@ begin
     port map (clk => clk, rst => reset, flush => '0', stall => '0',
               d => instr_m, q => instr_w);
 
+  pc_e_dbg    <= pc_e;
   instr_d_dbg <= instr_d;
   instr_e_dbg <= instr_e;
   instr_m_dbg <= instr_m;

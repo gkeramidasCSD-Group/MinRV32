@@ -13,8 +13,9 @@ start from [docs/microarchitecture.md](../docs/microarchitecture.md) and [docs/t
   - Runs until the program reaches its final loop (a jump or branch to itself),
     then compares the DMEM signature window against a `.sig` file. Fails on a
     mismatch, or when the loop is not reached within `MAX_CYCLES`.
-  - Prints an optional per-instruction stage trace when `TRACE_ENABLE=true`
-    (use `./scripts/run_test.sh --trace <name>`).
+  - Prints the pipeline trace when `TRACE_ENABLE=true`
+    (use `./scripts/run_test.sh --trace <name>`, see
+    [Reading the pipeline trace](../docs/pipeline_trace.md)).
   - Treats missing input files as warnings by default; set `STRICT_FILES=true`
     to fail fast.
 
