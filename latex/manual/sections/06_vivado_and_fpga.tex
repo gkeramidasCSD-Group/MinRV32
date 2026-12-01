@@ -138,7 +138,7 @@ vivado -mode batch -source scripts/vivado_project.tcl \
        -tclargs full_core basys3 --clk-mhz 75
 \end{lstlisting}
 
-\paragraph{Simulation sources (with optional trace wrappers)}
+\paragraph{Simulation sources (with the trace wrapper)}
 \begin{lstlisting}[style=minrv]
 rtl/alu.vhd
 rtl/branch_unit.vhd
@@ -163,7 +163,6 @@ rtl/pipe_reg.vhd
 rtl/regfile.vhd
 rtl/riscvpipe.vhd
 rtl/datapath_pipe.vhd
-sim/riscvpipe_trace.vhd
 rtl/top.vhd
 sim/top_trace.vhd
 sim/tb_minrv32.vhd
@@ -206,11 +205,12 @@ set_property generic \
 words. The Tcl driver \texttt{scripts/vivado\_project.tcl} computes this
 automatically by counting non-blank lines in the \texttt{.sig} file.
 
-\subsection{Optional: per-instruction trace wrappers}
-For a more didactic simulation transcript, the project includes simulation-only
-wrappers that print decoded assembly and key control choices. In Vivado, add
-\texttt{sim/top\_trace.vhd} and \texttt{sim/riscvpipe\_trace.vhd} to simulation
-sources; for synthesis, omit them so the synthesizable RTL remains unchanged.
+\subsection{Optional: per-instruction trace wrapper}
+For a more didactic simulation transcript, the project includes a
+simulation-only wrapper around \texttt{rtl/top.vhd}, which lets the testbench
+print decoded assembly and key control choices. In Vivado, add
+\texttt{sim/top\_trace.vhd} to the simulation sources only; the synthesizable
+RTL is simulated unchanged.
 
 When the hazard unit takes action (stall/flush/forward), the trace also prints
 a \texttt{HAZARD:} line with the stall/flush decisions and the forwarding

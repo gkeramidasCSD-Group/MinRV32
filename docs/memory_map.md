@@ -108,7 +108,7 @@ Proposed memory map:
 Required changes:
 
 1. **Reset PC.** The PC register (`pc_reg` in `rtl/fetch_stage.vhd`) is a `pipe_reg` that resets to all zeros. Add a reset-value generic to `pipe_reg` (default zero, so the other pipeline registers do not change), plus a `RESET_PC` generic (default `x"80000000"`) passed down from `top`/`riscvpipe` to `fetch_stage`.
-2. **Load-path decode.** `rtl/top.vhd` and `sim/top_trace.vhd` send a load to IMEM port B when `addr < DMEM_BASE_ADDR`. With IMEM above DMEM this test is wrong. Use `addr(31) = '1'` instead (IMEM at `0x8000_0000`, DMEM at `0x2000_0000`); it also needs less logic than the 32-bit compare.
+2. **Load-path decode.** `rtl/top.vhd` sends a load to IMEM port B when `addr < DMEM_BASE_ADDR`. With IMEM above DMEM this test is wrong. Use `addr(31) = '1'` instead (IMEM at `0x8000_0000`, DMEM at `0x2000_0000`); it also needs less logic than the 32-bit compare.
 3. **Memories.** No change: `imem_dp` and `dmem` index only the low address bits, so `0x8000_0000` maps to word 0.
 4. **Linker script.** In `link.ld`, set `IMEM ORIGIN = 0x80000000` and remove `AT>IMEM` from `.data`. Nothing copies `.data` from its load address: the core preloads DMEM from `<name>.data.hex`, and `objcopy -j .data -O binary` writes the same bytes either way. Delete `link_spike.ld` and the `LINKER_SCRIPT=` override in `scripts/gen_golden.sh` (`build_prog.sh` can keep the variable as a general option).
 5. **Documentation.** Update the address tables (this file, `docs/instruction_tests.md`, the LaTeX manual), remove the code-address differences section, and update examples that show PC values (trace excerpts, DigitalJS and ILA descriptions).

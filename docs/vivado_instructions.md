@@ -109,7 +109,7 @@ GUI):
   makes the core clock from the board clock, see
   [Changing the core clock](#changing-the-core-clock). Internal
   observation nets remain accessible on-board via an ILA -- see Sections 5 and 8);
-  simulation top = `tb_minrv32` (drives `top` directly through
+  simulation top = `tb_minrv32` (drives `top` through the trace wrapper
   `sim/top_trace.vhd`).
 - Synthesis generics: `IMEM_WORDS`, `DMEM_WORDS`, absolute paths for
   `IMEM_INIT_FILE` / `DMEM_INIT_FILE` (Vivado reads these files from its own
@@ -290,10 +290,10 @@ additional simulation generic.
 
 ### Optional: per-instruction trace output
 
-The testbench includes simulation-only wrappers
-(`sim/top_trace.vhd`, `sim/riscvpipe_trace.vhd`) that print a per-cycle
+The testbench uses a simulation-only wrapper around `rtl/top.vhd`
+(`sim/top_trace.vhd`) and prints a per-cycle
 pipeline snapshot (decoded assembly + key control signals + hazard decisions).
-These are added to `sim_1` by the script automatically; set the
+The wrapper is added to `sim_1` by the script automatically; set the
 `TRACE_ENABLE=true` generic on `sim_1` to turn the prints on.
 
 ```tcl

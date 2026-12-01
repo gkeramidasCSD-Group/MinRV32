@@ -53,8 +53,8 @@ The testbench can emit a per-cycle pipeline snapshot that shows the state of
 all five pipeline stages simultaneously. Each trace block is printed once per
 clock cycle and contains lines from **different** pipeline stages -- meaning
 different instructions appear on different lines of the same block. This uses
-simulation-only wrappers (`sim/riscvpipe_trace.vhd`, `sim/top_trace.vhd`) so
-the synthesizable RTL remains unchanged.
+a simulation-only wrapper (`sim/top_trace.vhd`) around `rtl/top.vhd`, so the
+synthesizable RTL remains unchanged.
 
 Enable tracing with `--trace`:
 
@@ -62,9 +62,8 @@ Enable tracing with `--trace`:
 scripts/run_test.sh --trace full_core
 ```
 
-The GHDL compile list already includes the trace wrappers, but if you run GHDL
-manually ensure `sim/top_trace.vhd` and `sim/riscvpipe_trace.vhd` are
-compiled before `sim/tb_minrv32.vhd`.
+The GHDL compile list already includes the trace wrapper, but if you run GHDL
+manually ensure `sim/top_trace.vhd` is compiled before `sim/tb_minrv32.vhd`.
 
 ### Understanding the trace: annotated pipeline snapshot
 

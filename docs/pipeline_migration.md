@@ -135,8 +135,8 @@ instance (e.g. `fetch_inst : fetch_stage`, `decode_inst : decode_stage`), each
 stage appears as a collapsible sub-block in the Vivado schematic, and every
 `pipe_reg` and functional-unit instance is individually identifiable.
 
-The `datapath_pipe` entity port list is unchanged, so `riscvpipe.vhd`,
-`riscvpipe_trace.vhd`, and `top.vhd` require no modifications.
+The `datapath_pipe` entity port list is unchanged, so `riscvpipe.vhd` and
+`top.vhd` require no modifications.
 
 ---
 

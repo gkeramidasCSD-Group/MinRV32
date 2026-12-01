@@ -25,7 +25,7 @@ if [[ -z "${__MINRV32_VHDL_SOURCES_SH_LOADED:-}" ]]; then
     find "${VHDL_SOURCES_REPO_ROOT}/rtl" -maxdepth 1 -name '*.vhd' -print | sort
   )
 
-  # Simulation-only sources: top-level sim/ files (trace wrappers + testbench).
+  # Simulation-only sources: top-level sim/ files (trace wrapper + testbench).
   # Unit testbenches under sim/unit/ are handled individually by run_unit_tb.sh.
   mapfile -t VHDL_SIM_SOURCES < <(
     find "${VHDL_SOURCES_REPO_ROOT}/sim" -maxdepth 1 -name '*.vhd' -print | sort

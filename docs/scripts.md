@@ -368,7 +368,7 @@ Each `--module` / `--hex` pair must appear together and in order.
 
 Shared helper sourced by `run_test.sh` and `run_unit_tb.sh` to provide ordered VHDL compile lists.
 
-- Defines `VHDL_RTL_SOURCES` (packages first, leaf modules, stage wrappers, decoders, controller/datapath, memories, top) and `VHDL_SIM_SOURCES` (trace wrappers + testbench).
+- Defines `VHDL_RTL_SOURCES` (packages first, leaf modules, stage wrappers, decoders, controller/datapath, memories, top) and `VHDL_SIM_SOURCES` (trace wrapper + testbench).
 - Uses an include guard (`__MINRV32_VHDL_SOURCES_SH_LOADED`) so it can be safely sourced multiple times.
 - Keeps the GHDL analysis order in one place: adding/removing RTL files only requires updating this file, not every script.
 
