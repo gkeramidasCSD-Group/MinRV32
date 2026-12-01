@@ -256,7 +256,7 @@ simulation, but observing the store bus with an Integrated Logic Analyzer
 2. Insert an ILA on the `MARK_DEBUG`'d nets in `top.vhd` (`dmem_addr_i`,
    `dmem_wdata_i`, `dmem_write_en_i`, `dmem_wstrb_i`, `pc`, `instr`).
 3. Trigger on a store into the signature window (`dmem_write_en_i == 1` and
-   `dmem_addr_i == 32'h2000_01??`).
+   `dmem_addr_i == 32'h2000_01XX`).
 4. Run the design on the board and let the ILA capture fire.
 5. Extract the captured `dmem_wdata_i` words in address order and compare
    against `tests/isa/<test>.sig`.

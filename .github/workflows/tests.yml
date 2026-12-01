@@ -1,0 +1,36 @@
+# Runs every simulation test on each push and pull request. Spike, Yosys and
+# Vivado steps are not included; scripts/health_check.sh covers them locally.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Install GHDL and the RISC-V GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ghdl gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+      - name: Check the shell scripts for syntax errors
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Unit testbenches
+        run: ./scripts/run_unit_tests.sh
+      - name: ISA tests (forwarding)
+        run: ./scripts/run_tests.sh
+      - name: ISA tests (stall-only)
+        run: FORWARDING_ENABLE=false ./scripts/run_tests.sh
+      - name: Official RISC-V tests (forwarding)
+        run: ./scripts/run_riscv_tests.sh
+      - name: Official RISC-V tests (stall-only)
+        run: FORWARDING_ENABLE=false ./scripts/run_riscv_tests.sh
