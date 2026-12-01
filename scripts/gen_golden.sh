@@ -25,7 +25,8 @@ set -euo pipefail
 #      A signature word that holds a raw code/.rodata address therefore
 #      differs by 0x8000_0000 (see docs/instruction_tests.md).
 #   2. Runs Spike in debug mode for SPIKE_MAX_INSNS instructions, checks that
-#      the PC is parked in the final self-loop, and reads the signature window.
+#      the PC is parked in the final self-loop inside IMEM (and not in a trap),
+#      and reads the signature window.
 #
 # Environment variables:
 #   SPIKE           : spike binary to use (default: spike)
@@ -191,6 +192,11 @@ fi
 mapfile -t vals < <(grep -oE '0x[0-9a-fA-F]+' "${LOG_FILE}" | tail -n $((2 + WORDS)))
 (( ${#vals[@]} == 2 + WORDS )) || die "Unexpected Spike output; see ${LOG_FILE}"
 
+# A trap sends Spike to mtvec, which is 0 after reset: it then loops at PC 0
+# forever, which looks like a final loop. The program itself is in IMEM only.
+if (( vals[0] < 0x80000000 || vals[0] >= 0x80002000 )); then
+  die "Program trapped on Spike (PC ${vals[0]} is outside IMEM), so its signature is not valid. Typical causes: misaligned access, access outside IMEM/DMEM, ecall/ebreak, unsupported instruction. See ${LOG_FILE}"
+fi
 if (( vals[0] != vals[1] )); then
   die "Program did not reach its final self-loop within ${SPIKE_MAX_INSNS} instructions (PC ${vals[0]} -> ${vals[1]}); raise SPIKE_MAX_INSNS"
 fi

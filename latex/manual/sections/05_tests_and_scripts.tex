@@ -281,11 +281,10 @@ Outside the memory windows & Wraps the address into the 8\,KiB array
 \end{tabularx}
 \end{center}
 CSR instructions do not assemble with \texttt{-march=rv32i}, so they cannot
-reach either simulator. \texttt{gen\_golden.sh} does not detect a trap: the
-trap loop at PC \texttt{0x0} looks like the final self-loop, so the script
-reads whatever the signature window holds at that point, often zeros. In
-\texttt{build/golden/<name>.spike.log} the two PC values are an address in
-\texttt{0x8000\_xxxx} after a normal run and \texttt{0x00000000} after a trap.
+reach either simulator. \texttt{gen\_golden.sh} detects a trap from the final
+PC, which is an address in \texttt{0x8000\_xxxx} after a normal run and
+\texttt{0x00000000} after a trap. It then stops with an error and writes no
+signature.
 
 \subsection{Running a program on Spike by hand}
 \label{sec:spike-manual}

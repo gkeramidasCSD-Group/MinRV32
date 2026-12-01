@@ -276,9 +276,8 @@ launch_simulation
 ```
 
 The simulation runs until the testbench stops it, because the project script
-sets the run time to `all`. When the program reaches its final loop and the signature window
-matches
-`tests/isa/<test>.sig` the testbench prints:
+sets the run time to `all`. When the program reaches its final loop and the
+signature window matches `tests/isa/<test>.sig`, the testbench prints:
 
 ```
 Note: TEST PASSED
@@ -286,8 +285,8 @@ Note: TEST PASSED
 
 On a mismatch the testbench lists the wrong words and stops with
 `TEST FAILED`. It also fails when the program does not reach its final loop
-within `MAX_CYCLES` cycles (default 5000). Increase `MAX_CYCLES` for longer programs by setting it as an
-additional simulation generic.
+within `MAX_CYCLES` cycles (default 5000). Increase `MAX_CYCLES` for longer
+programs by setting it as an additional simulation generic.
 
 ### Optional: per-instruction trace output
 

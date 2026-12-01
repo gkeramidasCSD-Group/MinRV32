@@ -256,7 +256,7 @@ A test that reads `t0` or `a1` before writing it gets different values. Write ev
 
 CSR instructions (`csrr`, `rdcycle`, ...) do not assemble with `-march=rv32i`, so they cannot reach either simulator.
 
-**How to spot a trap.** `gen_golden.sh` does not detect a trap: the trap loop at PC `0x0` looks like the final self-loop, so the script reads whatever the signature window holds at that point, often zeros. Look at `build/golden/<name>.spike.log`. After a normal run the two PC values are an address in `0x8000_xxxx` (the final `j .` loop); after a trap they are `0x00000000`.
+**How to spot a trap.** `gen_golden.sh` stops with `Program trapped on Spike` and writes no signature. It looks at the final PC: after a normal run it is an address in `0x8000_xxxx` (the final `j .` loop); after a trap it is `0x00000000`. The output of Spike is in `build/golden/<name>.spike.log`.
 
 ### Running a program on Spike by hand
 
