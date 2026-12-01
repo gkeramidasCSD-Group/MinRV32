@@ -36,8 +36,11 @@
 --
 --   RESET SYNCHRONIZER  The core is held in reset while the reset button is
 --       pressed and while the MMCM output is not yet stable (LOCKED = '0').
---       The reset is released through two flip-flops clocked by the core
---       clock, so it always ends on a clock edge.
+--       Two flip-flops with an asynchronous set bring the reset into the core
+--       clock domain, and a third one without it drives the core, so the core
+--       sees the reset begin and end on a clock edge. Without the third one,
+--       the reset could change the block RAM enables between two clock edges,
+--       which can corrupt the memory contents.
 --
 --   VISIBLE BLINK DIVIDER  A purely combinational LED driver would toggle at
 --       the core clock rate and the eye would see it as "always on". A free-
@@ -125,7 +128,11 @@ architecture structural of fpga_top is
   signal mmcm_locked  : std_logic;
   signal clk_core     : std_logic;   -- core clock
   signal reset_sync   : std_logic_vector(1 downto 0) := (others => '1');
-  signal reset_core   : std_logic;
+  signal reset_core   : std_logic := '1';
+  -- ASYNC_REG tells Vivado that these flip-flops form a synchronizer, so it
+  -- keeps them and places them next to each other.
+  attribute ASYNC_REG : string;
+  attribute ASYNC_REG of reset_sync : signal is "true";
   -- Internal capture nets for the observation ports of `top`. Leaving these
   -- disconnected with `open` would re-introduce the dead-code problem.
   signal write_data_i : std_logic_vector(31 downto 0);
@@ -160,9 +167,8 @@ begin
   fb_bufg  : BUFG port map (I => mmcm_fb,  O => mmcm_fb_buf);
   clk_bufg : BUFG port map (I => mmcm_out, O => clk_core);
 
-  -- Reset synchronizer: the reset starts at once (asynchronously) and ends
-  -- two core clock edges after both the button is released and the MMCM
-  -- is locked.
+  -- Reset synchronizer: catches the reset at once (asynchronously), even when
+  -- the core clock is not running yet.
   process(clk_core, reset, mmcm_locked)
   begin
     if reset = '1' or mmcm_locked = '0' then
@@ -171,7 +177,16 @@ begin
       reset_sync <= reset_sync(0) & '0';
     end if;
   end process;
-  reset_core <= reset_sync(1);
+
+  -- The core's reset: fully synchronous, so the static timing analysis covers
+  -- every path from it, including those to the block RAM enables. It ends three
+  -- core clock edges after both the button is released and the MMCM is locked.
+  process(clk_core)
+  begin
+    if rising_edge(clk_core) then
+      reset_core <= reset_sync(1);
+    end if;
+  end process;
 
   core_inst : entity work.top
     generic map (
