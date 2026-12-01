@@ -62,8 +62,8 @@ architecture rtl of regfile is
   -- Values read from the array, before the bypass.
   signal ram_rs1 : word_t;
   signal ram_rs2 : word_t;
-  signal raddr1  : unsigned(4 downto 0);
-  signal raddr2  : unsigned(4 downto 0);
+  signal raddr1  : unsigned(4 downto 0) := (others => '0');
+  signal raddr2  : unsigned(4 downto 0) := (others => '0');
 begin
 
   -- Write-back stage: register file captures rd on the rising edge.
