@@ -505,6 +505,15 @@ acts as a "restart" button: useful for re-running the test without
 reprogramming the bitstream, and for synchronising a scope/ILA trigger with
 the start of execution.
 
+The reset clears the pipeline, but **not the memories or the register file**:
+block RAM and distributed RAM get their initial contents only when the FPGA is
+configured. After a restart, `.data` and `.bss` still hold the values that the
+previous run left there. The tests in `tests/isa/` give the same result on a
+restart, because they write every variable before they read it. A program that
+relies on an initial value, such as a counter `static int n = 5;` that it
+increments, continues from the old value. Program the FPGA again to start it
+from a clean state.
+
 ---
 
 ## 8. Validate a program via the signature window (ILA capture)
