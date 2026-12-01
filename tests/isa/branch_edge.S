@@ -41,6 +41,11 @@ _start:
     PAIR 0x7fffffff, 0x80000000, 32
     PAIR 0x80000000, 0x80000000, 36
     PAIR -5, -3, 40
+    # Operands that differ in one bit only.
+    PAIR 0x80000000, 0, 44
+    PAIR 0, 0x80000000, 48
+    PAIR 0x00010000, 0, 52
+    PAIR 0x7ffffffe, 0x7fffffff, 56
 
 end_loop:
     j end_loop
