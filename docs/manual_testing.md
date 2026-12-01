@@ -44,11 +44,11 @@ writes.
 |---|---------|-------------------------|
 | 1 | `./scripts/build_prog.sh tests/isa/full_core.c full_core` | A `Sizes:` block, and no line that starts with `error:` |
 | 2 | `./scripts/run_unit_tests.sh` | `Results: 6 passed, 0 failed out of 6 testbenches.` |
-| 3 | `./scripts/run_tests.sh` | `Results: 8 passed, 0 failed out of 8 tests.` |
+| 3 | `./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` |
 | 4 | `./scripts/run_test.sh full_core` | `TEST PASSED` and `simulation stopped @28215ns with status 0` |
 | 5 | `./scripts/run_test.sh --trace addi_only` | One block per clock cycle with `ASM=`, `FETCH:`, `DECODE`, `EXEC`, `MEM`, and `WB` lines (example below) |
-| 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 8 passed, 0 failed out of 8 tests.` (the core uses stalls instead of forwarding) |
-| 7 | `./scripts/check_goldens.sh` | `Results: 8 match, 0 differ out of 8 golden files.` |
+| 6 | `FORWARDING_ENABLE=false ./scripts/run_tests.sh` | `Results: 12 passed, 0 failed out of 12 tests.` (the core uses stalls instead of forwarding) |
+| 7 | `./scripts/check_goldens.sh` | `Results: 12 match, 0 differ out of 12 golden files.` |
 | 8 | `./scripts/gen_schematic.sh --all` | `Done: 24 generated, 0 failed.` (one schematic per entity in `rtl/`) |
 | 9 | `./scripts/gen_schematic.sh --digitaljs alu` | `Done: 1 generated, 0 failed.` |
 | 10 | `./scripts/gen_schematic.sh --digitaljs --mem-init imem_dp=build/full_core.text.hex --mem-init dmem=build/full_core.data.hex top` | A line `[INIT] imem_dp...: 173 word(s) loaded`, four `[INIT] dmem...` lines, and `Done: 1 generated, 0 failed.` |

@@ -29,6 +29,10 @@ See [Scripts overview](scripts.md) for a quick reference of every helper script.
 - `load_store` - exercises byte/half/word loads plus SB/SH/SW alignment.
 - `lui_auipc` - verifies absolute and PC-relative address materialization.
 - `branch_jump` - checks JAL/JALR and all six branch encodings.
+- `branch_edge` - every conditional branch with less, equal and greater operands, as signed and unsigned numbers.
+- `jump_edge` - backward and long jumps, odd JALR targets, and JALR base registers that are forwarded or just loaded.
+- `byte_lanes` - byte and halfword loads and stores in every lane.
+- `hazards` - forwarding from each stage and its priority, `x0`, encodings whose `rd` field is not a register, load-use stalls, and wrong-path instructions.
 - `factorial` - a C program that tests recursive function calls, stack usage, and arithmetic.
 - `full_core` - a higher level C program that hammers arithmetic, logic, load/store, and control flow as an integration test.
 
@@ -37,7 +41,7 @@ A new test is picked up automatically: `run_tests.sh` runs every test that has a
 
 ## Running the `full_core` C program
 
-`tests/isa/full_core.c` is a self-contained bare-metal workload that mimics the shape of real firmware: it brings its own `_start` stub, initializes the stack pointer, exercises many instruction combinations, and finally writes a 9-word signature to `0x2000_0100`. Run it (and any future C-based tests) with the existing script:
+`tests/isa/full_core.c` is a self-contained bare-metal workload that mimics the shape of real firmware: it brings its own `_start` stub, initializes the stack pointer, exercises many instruction combinations, and finally writes a 10-word signature to `0x2000_0100`. Run it (and any future C-based tests) with the existing script:
 
 ```
 ./scripts/run_test.sh full_core
