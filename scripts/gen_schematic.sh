@@ -421,9 +421,8 @@ generate_schematic() {
   python3 "${SCRIPT_DIR}/netlist_labels.py" --demangle "${OUT_DIR}/${entity}.json"
 
   # Inject memory initial values from hex files into $mem/$mem_v2 cells.
-  # Yosys/GHDL synthesis strips the init_mem() file I/O that lives inside
-  # "synthesis translate_off" guards in mem_init_pkg.vhd, so every memory
-  # cell would otherwise start as all-zeros in the DigitalJS simulation.
+  # The RTL is elaborated with empty init file names, so every memory cell
+  # would otherwise start as all-zeros in the DigitalJS simulation.
   # This step patches the INIT parameter with real firmware content.
   if [[ ${#MEM_INIT_MAP[@]} -gt 0 ]]; then
     local inject_args=()

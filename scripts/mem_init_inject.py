@@ -4,12 +4,9 @@ mem_init_inject.py - Inject memory initial values into a Yosys JSON netlist.
 
 Background
 ----------
-Yosys/GHDL synthesis excludes the ``synthesis translate_off/on`` blocks
-in ``mem_init_pkg.vhd``, so the ``init_mem()`` file-I/O call is never
-executed.  Every ``$mem`` / ``$mem_v2`` cell in the resulting netlist
-therefore has its INIT parameter set to all-'x' (uninitialised), which
-DigitalJS and other netlist consumers interpret as all-zero at simulation
-start.
+The schematic flow elaborates the RTL with the default, empty
+``*_INIT_FILE`` generics, so ``init_mem()`` (``rtl/mem_init_pkg.vhd``)
+returns zeros and the memories in the netlist contain no program.
 
 This script patches the INIT parameter of matching cells by reading the
 same plain-text hex files that GHDL simulation uses, giving the DigitalJS
@@ -40,7 +37,13 @@ Yosys encodes the INIT parameter as a flat binary string (characters
 occupies the least-significant WIDTH bits (rightmost in the string) and
 word address DEPTH-1 occupies the most-significant WIDTH bits
 (leftmost).  Within each word, bit [WIDTH-1] (MSB) is the leftmost
-character.  In other words:
+character.
+
+A memory with byte write enables (``dmem``) is split by GHDL into four 8-bit
+memories. Each of them gets its own byte of every word. Which byte it is
+comes from the write-data wires of the cell, see ``bit_offset()``.
+
+In other words:
 
     INIT = bin(word[DEPTH-1]) ++ bin(word[DEPTH-2]) ++ ... ++ bin(word[0])
 
@@ -49,8 +52,8 @@ where each binary representation is zero-padded to WIDTH characters.
 Hex file format
 ---------------
 One unsigned 32-bit word per line, as produced by ``bin_to_hex.py``
-(e.g. ``deadbeef``).  Blank lines are ignored.  Words beyond DEPTH are
-silently discarded; addresses without a corresponding hex line are left
+(e.g. ``deadbeef``).  Blank lines are ignored.  More words than DEPTH
+is an error; addresses without a corresponding hex line are left
 as 0.
 """
 
@@ -83,6 +86,27 @@ def load_hex(path: str) -> list[int]:
     return words
 
 
+def bit_offset(mod_data: dict[str, Any], cell: dict[str, Any], width: int) -> int | None:
+    """Return the position of the cell's data inside the 32-bit memory word.
+
+    A cell as wide as the word starts at bit 0. For a narrower cell, look up
+    its write-data wires in the 32-bit input port of the module that they come
+    from (``wdata`` of dmem). Returns None when they cannot be found.
+    """
+    if width >= WORD_BITS:
+        return 0
+    wires = cell.get("connections", {}).get("WR_DATA", [])[:width]
+    for port in mod_data.get("ports", {}).values():
+        bits = port.get("bits", [])
+        if port.get("direction") != "input" or len(bits) != WORD_BITS:
+            continue
+        if wires and wires[0] in bits:
+            offset = bits.index(wires[0])
+            if bits[offset : offset + width] == wires:
+                return offset
+    return None
+
+
 def build_init_string(words: list[int], depth: int, width: int = 32) -> str:
     """Encode *words* as a Yosys INIT binary parameter string.
 
@@ -91,7 +115,6 @@ def build_init_string(words: list[int], depth: int, width: int = 32) -> str:
     (leftmost characters).  Each individual word is encoded MSB-first.
     """
     padded = list(words) + [0] * max(0, depth - len(words))
-    padded = padded[:depth]  # truncate if the hex file exceeds DEPTH
     # Reverse so that word[depth-1] is emitted first (leftmost = MSB end).
     return "".join(format(w, f"0{width}b") for w in reversed(padded))
 
@@ -101,6 +124,9 @@ def build_init_string(words: list[int], depth: int, width: int = 32) -> str:
 # ---------------------------------------------------------------------------
 
 _MEM_CELL_TYPES = frozenset(("$mem", "$mem_v2"))
+
+# Width of one line of the hex file.
+WORD_BITS = 32
 
 
 def _param_to_int(value: int | str) -> int:
@@ -152,11 +178,20 @@ def patch_module(mod_name: str, mod_data: dict[str, Any], hex_path: str) -> int:
         if width == 0 or depth == 0:
             continue
 
-        params["INIT"] = build_init_string(words, depth, width)
+        offset = bit_offset(mod_data, cell, width)
+        if offset is None:
+            sys.exit(
+                f"error: {mod_name}/{cell_name}: cannot tell which bits of the"
+                f" {WORD_BITS}-bit word this {width}-bit memory holds"
+            )
+        if len(words) > depth:
+            sys.exit(f"error: {hex_path}: {len(words)} words do not fit in {mod_name} ({depth} words)")
+        mask = (1 << width) - 1
+        params["INIT"] = build_init_string([(w >> offset) & mask for w in words], depth, width)
         patched += 1
         print(
             f"  [INIT] {mod_name}/{cell_name}: "
-            f"{len(words)} word(s) loaded, depth={depth}, width={width}"
+            f"{len(words)} word(s) loaded, depth={depth}, width={width}, bit offset={offset}"
         )
 
     return patched

@@ -257,11 +257,8 @@ out of reset into normal operation.
 
 ### Memory initialization for DigitalJS
 
-Yosys synthesis excludes the `synthesis translate_off` blocks in
-`mem_init_pkg.vhd`, so the `init_mem()` file-I/O call is never executed
-during synthesis.  Every `$mem`/`$mem_v2` cell in the netlist ends up
-with an all-'x' INIT parameter, which DigitalJS treats as all-zeros at
-simulation start.
+The schematic flow elaborates the RTL with the default, empty init file
+names, so the memories in the netlist contain only zeros.
 
 The `--mem-init <module>=<hex-file>` flag (repeatable) patches the INIT
 parameter of the named module's memory cell with the real firmware content
