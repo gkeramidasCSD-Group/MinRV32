@@ -123,13 +123,13 @@ begin
   pc_src           <= <<signal top_inst.rvpipe_inst.ctrl_pcsrc_ex : std_logic>>;
   alu_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_alu_src_b_ex : std_logic>>;
   reg_write_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_reg_write_wb : std_logic>>;
-  jump_dbg         <= <<signal top_inst.rvpipe_inst.ctrl_jump_ex : std_logic>>;
+  jump_dbg         <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_jump_id : std_logic>>;
   jalr             <= <<signal top_inst.rvpipe_inst.ctrl_jalr_ex : std_logic>>;
   imm_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_imm_src_id : ImmSrc_t>>;
   alu_control_dbg  <= <<signal top_inst.rvpipe_inst.ctrl_alu_control_ex : ALUControl_t>>;
   mem_size_dbg     <= <<signal top_inst.rvpipe_inst.ctrl_mem_size_mem : std_logic_vector(1 downto 0)>>;
   mem_unsigned_dbg <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_mem_unsigned_mem : std_logic>>;
-  branch_op_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_branch_op_ex : BranchOp_t>>;
+  branch_op_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_branch_op_id : BranchOp_t>>;
   src_a_sel_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_src_a_sel_ex : SrcASel_t>>;
   branch_taken_dbg <= <<signal top_inst.rvpipe_inst.branch_taken_ex : std_logic>>;
 
@@ -144,7 +144,9 @@ begin
 
   flush_e_dbg <= flush_e;
   pc_src_dbg  <= pc_src;
-  jalr_dbg    <= jalr;
+  -- jump_dbg, jalr_dbg and branch_op_dbg are the Decode values, because the trace
+  -- prints them on the DECODE line.
+  jalr_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_inst.maindec_jalr_id : std_logic>>;
 
   -- ==========================================================================
   -- Final-loop detection: a taken jump or branch whose target is its own

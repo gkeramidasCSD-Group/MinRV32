@@ -74,7 +74,7 @@ instruction that is actually **in** that stage:
 | Trace line | Pipeline stage | Signal source |
 |---|---|---|
 | `ASM=` + `FETCH:` | Fetch/Decode boundary | InstrD, PCF |
-| `DECODE [instr]:` | Decode (D) | ImmSrcD |
+| `DECODE [instr]:` | Decode (D) | ImmSrcD, BranchOpD, JumpD/JalrD |
 | `EXEC [instr]:` | Execute (E) | SrcASelE, ALUSrcBE, ALUControlE |
 | `MEM [instr]:` | Memory (M) | MemWriteM, MemReadM, MemSizeM |
 | `WB [instr]:` | Writeback (W) | ResultSrcW, RegWriteW |
