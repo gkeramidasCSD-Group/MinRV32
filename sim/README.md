@@ -10,8 +10,9 @@ start from [docs/microarchitecture.md](../docs/microarchitecture.md) and [docs/t
 
 - `tb_minrv32.vhd` - Integration testbench used by `scripts/run_test.sh`:
   - Preloads instruction/data memories from `*.text.hex` / `*.data.hex` images.
-  - Detects completion by monitoring a DMEM signature window and comparing
-    against a `.sig` file.
+  - Runs until the program reaches its final loop (a jump or branch to itself),
+    then compares the DMEM signature window against a `.sig` file. Fails on a
+    mismatch, or when the loop is not reached within `MAX_CYCLES`.
   - Prints an optional per-instruction stage trace when `TRACE_ENABLE=true`
     (use `./scripts/run_test.sh --trace <name>`).
   - Treats missing input files as warnings by default; set `STRICT_FILES=true`

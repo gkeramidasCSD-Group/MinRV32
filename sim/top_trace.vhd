@@ -68,7 +68,10 @@ entity top_trace is
     instr_d_dbg     : out std_logic_vector(31 downto 0);
     instr_e_dbg     : out std_logic_vector(31 downto 0);
     instr_m_dbg     : out std_logic_vector(31 downto 0);
-    instr_w_dbg     : out std_logic_vector(31 downto 0)
+    instr_w_dbg     : out std_logic_vector(31 downto 0);
+    -- '1' while the instruction in Execute is a taken jump or branch to itself
+    -- (the final loop that ends every test program).
+    self_loop_dbg   : out std_logic
   );
 end entity top_trace;
 
@@ -78,6 +81,12 @@ architecture structural of top_trace is
   signal instr_e : word_t;
   signal instr_m : word_t;
   signal instr_w : word_t;
+
+  signal pc_e            : word_t;
+  signal branch_target_e : word_t;
+  signal jalr_target_e   : word_t;
+  signal pc_src          : std_logic;
+  signal jalr            : std_logic;
 begin
 
   -- The design under test: the synthesizable top, unchanged. It must come
@@ -111,11 +120,11 @@ begin
   result_src_dbg   <= <<signal top_inst.rvpipe_inst.ctrl_result_src_wb : ResultSrc_t>>;
   mem_write_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_mem_write_mem : std_logic>>;
   mem_read_dbg     <= <<signal top_inst.rvpipe_inst.ctrl_mem_read_mem : std_logic>>;
-  pc_src_dbg       <= <<signal top_inst.rvpipe_inst.ctrl_pcsrc_ex : std_logic>>;
+  pc_src           <= <<signal top_inst.rvpipe_inst.ctrl_pcsrc_ex : std_logic>>;
   alu_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_alu_src_b_ex : std_logic>>;
   reg_write_dbg    <= <<signal top_inst.rvpipe_inst.ctrl_reg_write_wb : std_logic>>;
   jump_dbg         <= <<signal top_inst.rvpipe_inst.ctrl_jump_ex : std_logic>>;
-  jalr_dbg         <= <<signal top_inst.rvpipe_inst.ctrl_jalr_ex : std_logic>>;
+  jalr             <= <<signal top_inst.rvpipe_inst.ctrl_jalr_ex : std_logic>>;
   imm_src_dbg      <= <<signal top_inst.rvpipe_inst.ctrl_imm_src_id : ImmSrc_t>>;
   alu_control_dbg  <= <<signal top_inst.rvpipe_inst.ctrl_alu_control_ex : ALUControl_t>>;
   mem_size_dbg     <= <<signal top_inst.rvpipe_inst.ctrl_mem_size_mem : std_logic_vector(1 downto 0)>>;
@@ -134,6 +143,22 @@ begin
   instr_d          <= <<signal top_inst.rvpipe_inst.datapath_inst.decode_inst.imem_instr_id : word_t>>;
 
   flush_e_dbg <= flush_e;
+  pc_src_dbg  <= pc_src;
+  jalr_dbg    <= jalr;
+
+  -- ==========================================================================
+  -- Final-loop detection: a taken jump or branch whose target is its own
+  -- address. Nothing can change any more once the core is there, because the
+  -- loop has no other instruction.
+  -- ==========================================================================
+  pc_e            <= <<signal top_inst.rvpipe_inst.datapath_inst.execute_inst.pc_e : word_t>>;
+  branch_target_e <= <<signal top_inst.rvpipe_inst.datapath_inst.branch_target_e_i : word_t>>;
+  jalr_target_e   <= <<signal top_inst.rvpipe_inst.datapath_inst.jalr_target_e_i : word_t>>;
+
+  self_loop_dbg <= '1' when pc_src = '1' and
+                            ((jalr = '0' and branch_target_e = pc_e) or
+                             (jalr = '1' and jalr_target_e = pc_e))
+                   else '0';
 
   -- ==========================================================================
   -- Trace-only instruction tracking. The core does not carry the instruction

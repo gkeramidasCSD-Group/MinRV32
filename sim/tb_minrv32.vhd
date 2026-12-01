@@ -37,8 +37,9 @@ use work.core_pkg.all;
 -- ============================================================================
 -- Entity: tb_minrv32
 -- Self-checking testbench for the MinRV32 pipelined core. Loads hex files,
--- watches the DMEM signature window by snooping stores, and stops on success
--- or when MAX_CYCLES elapses.
+-- follows the DMEM signature window by snooping stores, and checks it when the
+-- program reaches its final loop. Fails on a mismatch, or when the final loop is
+-- not reached within MAX_CYCLES.
 -- ============================================================================
 
 entity tb_minrv32 is
@@ -156,14 +157,25 @@ architecture sim of tb_minrv32 is
   signal instr_m_dbg     : word_t := (others => '0');
   signal instr_w_dbg     : word_t := (others => '0');
 
+  -- '1' while the core is in the final loop of the program.
+  signal self_loop_dbg   : std_logic := '0';
+
+  -- Cycles to wait after the final loop is seen in Execute. The stores before it
+  -- are then at most one stage ahead, in Memory, and are written one clock edge
+  -- later.
+  constant DRAIN_CYCLES  : positive := 3;
+
+  -- Set when the signature has been checked.
+  signal test_done       : boolean := false;
+
   -- Cycle counter (reset-relative); used for trace output and timeout.
   signal cycle_count     : natural := 0;
 
   -- Testbench-local shadow copy of the DMEM contents.  The actual dmem entity
   -- is a black-box from the testbench's perspective (no extra read port), so
   -- dmem_write_proc mirrors every CPU store here, byte-lane by byte-lane.
-  -- This gives completion_proc and timeout_proc direct read access to check
-  -- the signature region against expected values without touching the RTL DMEM.
+  -- This gives completion_proc direct read access to check the signature region
+  -- against expected values without touching the RTL DMEM.
   -- Initialized from the same hex file the RTL DMEM uses so pre-initialized
   -- .data values are already present before the first instruction executes.
   signal dmem_storage : word_array_t(0 to DMEM_WORDS - 1) := load_words(DMEM_INIT_FILE, DMEM_WORDS);
@@ -669,7 +681,8 @@ begin
       instr_d_dbg      => instr_d_dbg,
       instr_e_dbg      => instr_e_dbg,
       instr_m_dbg      => instr_m_dbg,
-      instr_w_dbg      => instr_w_dbg
+      instr_w_dbg      => instr_w_dbg,
+      self_loop_dbg    => self_loop_dbg
     );
 
   -- Mirror writes into a local DMEM view so signature checks can see the
@@ -700,34 +713,23 @@ begin
     end if;
   end process;
 
-  -- Completion monitor: waits for reset release, then checks whether the
-  -- signature window matches the expected contents.
+  -- Completion monitor: waits until the program reaches its final loop (a jump
+  -- or branch to itself), lets the stores that are still in the pipeline reach
+  -- the memory, and then compares the signature window once. Checking earlier
+  -- could report a pass before the program has finished.
   completion_proc : process
-    variable done : boolean := false;
   begin
     wait until rst = '0';
-    while not done loop
+    loop
       wait until rising_edge(clk);
-      if signature_matches then
-        write_cycle_count(cycle_count);
-        report "TEST PASSED" severity note;
-        done := true;
-        if HALT_ON_PASS then
-          stop(0);
-        end if;
-      end if;
+      exit when self_loop_dbg = '1';
     end loop;
-    wait;
-  end process;
-
-  -- Timeout monitor: after MAX_CYCLES, fail if the signature was not fully
-  -- written by the program.
-  timeout_proc : process
-  begin
-    -- Count cycles *after* reset deassertion (matches completion_proc).
-    wait until rst = '0';
-    wait for CLK_PERIOD * MAX_CYCLES;
     write_cycle_count(cycle_count);
+    for i in 1 to DRAIN_CYCLES loop
+      wait until rising_edge(clk);
+    end loop;
+
+    test_done <= true;
     for i in 0 to SIGNATURE_WORDS - 1 loop
       assert dmem_storage(SIGNATURE_INDEX + i) = expected_sig(i)
         report "Signature mismatch at index "
@@ -736,9 +738,30 @@ begin
                & to_hstring(expected_sig(i))
                & " got "
                & to_hstring(dmem_storage(SIGNATURE_INDEX + i))
-        severity failure;
+        severity warning;
     end loop;
-    assert false report "Signature not reached before MAX_CYCLES" severity failure;
+    assert signature_matches report "TEST FAILED" severity failure;
+    report "TEST PASSED" severity note;
+    if HALT_ON_PASS then
+      stop(0);
+    end if;
+    wait;
+  end process;
+
+  -- Timeout monitor: after MAX_CYCLES, fail if the program has not reached its
+  -- final loop.
+  timeout_proc : process
+  begin
+    -- Count cycles *after* reset deassertion (matches completion_proc).
+    wait until rst = '0';
+    wait for CLK_PERIOD * MAX_CYCLES;
+    if not test_done then
+      write_cycle_count(cycle_count);
+      report "TEST FAILED: the program did not reach its final loop within "
+             & integer'image(MAX_CYCLES) & " cycles"
+        severity failure;
+    end if;
+    wait;
   end process;
 
   -- Per-instruction trace printer. On every rising clock edge (when

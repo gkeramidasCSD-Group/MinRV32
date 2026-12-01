@@ -7,12 +7,12 @@ If you want the end-to-end "simulate -> waves -> asm/C tests -> FPGA validation"
 ## Workflow
 
 1. Build and convert the test to hex (`scripts/build_prog.sh` handles both instruction/data images and accepts `.S` or `.c` sources).
-2. Use `sim/tb_minrv32.vhd` to preload the instruction/data memories with those hex files, run the pipelined core, and read the signature window after a configurable number of cycles.
+2. Use `sim/tb_minrv32.vhd` to preload the instruction/data memories with those hex files, run the pipelined core until the program reaches its final loop (a jump or branch to itself), and read the signature window. A program that does not get there within `MAX_CYCLES` fails.
 3. Compare the observed signature against the expected `.sig`. The expected words come from the Spike ISA simulator (see [Golden signatures with Spike](#golden-signatures-with-spike)).
 
 Scripts are provided to automate these steps with GHDL:
 
-- `scripts/run_test.sh [--trace] <name>` - compile `tests/isa/<name>.S` or `.c`, run the testbench, and stop on the first signature mismatch. Use `--trace` to print per-instruction traces. Override `MAX_CYCLES` in the environment if a test requires more cycles.
+- `scripts/run_test.sh [--trace] <name>` - compile `tests/isa/<name>.S` or `.c`, run the testbench until the program reaches its final loop, and compare the signature window with the `.sig` file. Use `--trace` to print per-instruction traces. Override `MAX_CYCLES` in the environment if a test requires more cycles.
 - `scripts/run_test.sh [--fst|--vcd|--wave] <name>` - also dumps a waveform under `build/waves/` so you can inspect the pipeline in GTKWave (or other viewers).
 - `FORWARDING_ENABLE=false scripts/run_test.sh <name>` - disable forwarding and use stall-only hazards (useful for debugging or verifying hazard handling).
 - `scripts/run_tests.sh [--trace] [--verbose]` - iterate over every test with a `.sig` file in `tests/isa/` (both `.S` and `.c` sources) and call `run_test.sh` for batch regressions. All tests run to completion; a pass/fail summary is printed at the end. Pass `--trace` to enable tracing for all tests.
@@ -43,7 +43,7 @@ A new test is picked up automatically: `run_tests.sh` runs every test that has a
 ./scripts/run_test.sh full_core
 ```
 
-The script compiles the C file, converts it to instruction/data hex images, launches the GHDL testbench, and stops on the first signature mismatch against `tests/isa/full_core.sig`. Override `MAX_CYCLES` if you need more runtime.
+The script compiles the C file, converts it to instruction/data hex images, launches the GHDL testbench, and compares the signature with `tests/isa/full_core.sig` when the program reaches its final loop. Override `MAX_CYCLES` if you need more runtime.
 
 Once a test passes under GHDL, you can also load the same `build/full_core.text.hex` / `build/full_core.data.hex` images into an interactive DigitalJS schematic of the full pipeline and step through it cycle-by-cycle in the browser. See [Learning path -- step 5](learning_path.md#5-step-through-the-full-pipeline-in-digitaljs-with-firmware-loaded) and [Scripts overview -- memory initialization for DigitalJS](scripts.md#memory-initialization-for-digitaljs).
 
@@ -173,8 +173,9 @@ You can author new freestanding C tests in `tests/isa/` by following the pattern
    - `1: j 1b` is a *local numeric label* loop. `1b` means "label `1` searching backwards", so this is `j self` -- an infinite spin loop. If `main` returns (it shouldn't in a bare-metal test), this traps the PC here instead of letting it execute arbitrary memory contents.
 2. Include `<stdint.h>` only; assume no libc/runtime. Keep everything freestanding and write to the signature buffer through a `volatile uint32_t *` mapped at `0x2000_0100`.
 3. Implement deterministic workloads using only the supported RV32I subset - stick to integer math and memory, avoid division or CSR/system calls.
-4. Emit final observation words into the signature window (as `full_core.c` does with `sig[0]`, `sig[1]`, ...) so the testbench can compare them against a `.sig` file you capture from a golden simulation.
-5. Generate the expected results with Spike: `./scripts/gen_golden.sh --words N --write <test>` writes the `N` words of the signature buffer (`0x2000_0100`) to `tests/isa/<test>.sig` (see [Golden signatures with Spike](#golden-signatures-with-spike)). Do not write raw code or `.rodata` addresses into the signature; see [code-address differences](#golden-signatures-with-spike-code-address-differences). Once the file exists, `scripts/run_test.sh <test>` can regress it automatically.
+4. End the program in a one-instruction loop, such as `j .` in assembly or `while (1) {}` in C. The testbench and Spike both take it as the end of the program, and only then read the signature.
+5. Emit final observation words into the signature window (as `full_core.c` does with `sig[0]`, `sig[1]`, ...) so the testbench can compare them against a `.sig` file you capture from a golden simulation.
+6. Generate the expected results with Spike: `./scripts/gen_golden.sh --words N --write <test>` writes the `N` words of the signature buffer (`0x2000_0100`) to `tests/isa/<test>.sig` (see [Golden signatures with Spike](#golden-signatures-with-spike)). Do not write raw code or `.rodata` addresses into the signature; see [code-address differences](#golden-signatures-with-spike-code-address-differences). Once the file exists, `scripts/run_test.sh <test>` can regress it automatically.
 
 These steps keep every C program completely freestanding, meaning they can run on the RTL core, in GHDL, or on any other RV32I platform that provides the same memory map and signature buffer.
 
