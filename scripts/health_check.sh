@@ -26,6 +26,8 @@ set -euo pipefail
 #   schematic    gen_schematic.sh --all (SVG schematic of every RTL entity)
 #   digitaljs    gen_schematic.sh --digitaljs for alu, and for top with the
 #                full_core program loaded by --mem-init
+#   digitaljs-sim  run_digitaljs.sh (simulate the DigitalJS circuit of the core
+#                with three programs loaded, without a browser)
 #   vivado-sim   vivado_project.tcl for the first board, then an XSim
 #                simulation that must print "TEST PASSED"
 #   vivado-impl  for every board: vivado_project.tcl, synthesis, a check that
@@ -90,7 +92,7 @@ Copies the repository into <out>/repo and runs every step of the flow there
 implementation, LaTeX manual, clean). Runs in the background by default.
 
 Steps: build unit waves isa trace stall golden schematic digitaljs
-       vivado-sim vivado-impl latex clean
+       digitaljs-sim vivado-sim vivado-impl latex clean
 
 Example:
   ./scripts/health_check.sh --xilinx-dir /tools/Xilinx \
@@ -104,7 +106,7 @@ die() {
 }
 
 ALL_STEPS=(build unit waves isa trace stall golden schematic digitaljs
-           vivado-sim vivado-impl latex clean)
+           digitaljs-sim vivado-sim vivado-impl latex clean)
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -307,7 +309,7 @@ missing_tools() {
     waves|isa|trace|stall) need=("${GHDL_BIN}" "${riscv[@]}") ;;
     golden)               need=("${SPIKE_BIN}" "${riscv[@]}") ;;
     schematic)            need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node) ;;
-    digitaljs)            need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node npm
+    digitaljs|digitaljs-sim) need=("${YOSYS_BIN}" "${GHDL_BIN}" "${NETLISTSVG_BIN}" node npm
                                 "${riscv[@]}") ;;
     vivado-sim|vivado-impl) need=("${riscv[@]}") ;;
     latex)                need=(latexmk make) ;;
@@ -317,9 +319,13 @@ missing_tools() {
   for t in "${need[@]}"; do
     command -v -- "${t}" >/dev/null 2>&1 || missing+=("${t}")
   done
-  if [[ "${step}" == digitaljs && ${#missing[@]} -eq 0 ]]; then
+  if [[ "${step}" == digitaljs* && ${#missing[@]} -eq 0 ]]; then
     NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('yosys2digitaljs/core')" \
       >/dev/null 2>&1 || missing+=("yosys2digitaljs (npm module)")
+  fi
+  if [[ "${step}" == digitaljs-sim && ${#missing[@]} -eq 0 ]]; then
+    NODE_PATH="${DJS_NODE_PATH:-$(npm root -g 2>/dev/null)}" node -e "require('digitaljs')" \
+      >/dev/null 2>&1 || missing+=("digitaljs (npm module)")
   fi
   if [[ "${step}" == vivado-* ]] && ! vivado_available; then
     missing+=("vivado (use --xilinx-dir)")
@@ -437,6 +443,10 @@ step_digitaljs() {
     || { echo "missing build/schematics/top.digitaljs.json"; return 1; }
   grep -q '\[INIT\] imem_dp' "${out}" || { echo "imem_dp was not loaded by --mem-init"; return 1; }
   grep -q '\[INIT\] dmem' "${out}" || { echo "dmem was not loaded by --mem-init"; return 1; }
+}
+
+step_digitaljs_sim() {
+  ./scripts/run_digitaljs.sh
 }
 
 step_vivado_sim() {

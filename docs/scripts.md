@@ -168,6 +168,7 @@ The steps, in run order:
 | `golden` | `check_goldens.sh` |
 | `schematic` | `gen_schematic.sh --all` |
 | `digitaljs` | `gen_schematic.sh --digitaljs alu`, and `gen_schematic.sh --digitaljs` with `--mem-init` for `top` with the `full_core` program, then checks that the memories were loaded |
+| `digitaljs-sim` | `run_digitaljs.sh`: simulates the DigitalJS circuit of the core with three programs |
 | `vivado-sim` | `vivado_project.tcl` for the first board, then an XSim simulation that must print `TEST PASSED` |
 | `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
 | `latex` | `make -C latex pdf` |
@@ -330,6 +331,20 @@ Outputs land under `build/schematics/` by default:
 **Prerequisites:** see [Prerequisites](prerequisites.md) for
 the full install list; the schematic tools specifically need Yosys,
 yosys-plugin-ghdl, Graphviz, netlistsvg, and optionally yosys2digitaljs.
+
+## `run_digitaljs.sh`
+
+Simulates the DigitalJS circuit of `top` in the terminal, without the web page.
+
+- For each test (default: `addi_only`, `lui_auipc`, `load_store`), generates `build/digitaljs/<test>/top.digitaljs.json` with the program loaded, runs it with the `digitaljs` engine (`scripts/digitaljs_sim.js`), and compares the signature with `tests/isa/<test>.sig`.
+- Uses the same circuit file that you upload to the web page, so it checks the whole path from VHDL to DigitalJS.
+- The engine is slow: assembly tests take seconds, C tests take minutes. `DJS_CYCLES` sets the number of clock cycles (default 150).
+- Needs the `digitaljs` npm module (`npm install -g digitaljs`). `DJS_NODE_PATH` selects a directory other than the global one.
+
+```sh
+./scripts/run_digitaljs.sh
+./scripts/run_digitaljs.sh branch_jump
+```
 
 ## `mem_init_inject.py`
 
