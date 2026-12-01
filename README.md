@@ -94,7 +94,8 @@ For install commands on Ubuntu 24.04, with or without `sudo`, see [Prerequisites
 
    ```tcl
    # Signature base = 0x2000_0100, DMEM base = 0x2000_0000.
-   # Trigger: dmem_write_en_i == 1 AND dmem_addr_i == 32'h2000_01??
+   # Trigger (set in the ILA dashboard): dmem_write_en_i == 1 AND
+   # dmem_addr_i == 32'h2000_01XX (X = don't care)
    set ila [lindex [get_hw_ilas] 0]
    run_hw_ila  $ila
    wait_on_hw_ila $ila

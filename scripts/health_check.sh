@@ -33,7 +33,7 @@ set -euo pipefail
 #                simulation that must print "TEST PASSED"
 #   vivado-impl  for every board: vivado_project.tcl, synthesis, a check that
 #                MARK_DEBUG nets and block RAMs are present, implementation,
-#                bitstream, and a check that setup timing is met. It also
+#                bitstream, and a check that setup and hold timing are met. It also
 #                prints the core clock and an estimate of the highest core
 #                clock frequency that would still meet timing.
 #   latex        make -C latex pdf (builds the project manual)
@@ -518,6 +518,8 @@ set path [get_timing_paths -setup -max_paths 1]
 set wns  [get_property SLACK $path]
 set period [get_property PERIOD [get_property ENDPOINT_CLOCK $path]]
 puts "HEALTH: worst setup slack (WNS): $wns ns"
+set whs [get_property SLACK [get_timing_paths -hold -max_paths 1]]
+puts "HEALTH: worst hold slack (WHS): $whs ns"
 if {$wns ne "" && $period ne ""} {
   puts [format "HEALTH: clock of the worst path: %s, period %.3f ns (%.2f MHz)" \
           [get_property ENDPOINT_CLOCK $path] $period [expr {1000.0 / $period}]]
@@ -528,12 +530,15 @@ if {$wns ne "" && $period ne ""} {
 }
 report_timing_summary -file [file join $rptdir timing_summary.rpt]
 report_utilization    -file [file join $rptdir utilization_impl.rpt]
+report_drc            -file [file join $rptdir drc.rpt]
+report_methodology    -file [file join $rptdir methodology.rpt]
 
 set bit [glob -nocomplain [file join [get_property DIRECTORY [get_runs impl_1]] *.bit]]
 if {$bit eq ""} { fail "no bitstream was written" }
 file copy -force [lindex $bit 0] $rptdir
 puts "HEALTH: bitstream: [lindex $bit 0]"
 if {$wns eq "" || $wns < 0} { fail "setup timing not met (WNS = $wns)" }
+if {$whs eq "" || $whs < 0} { fail "hold timing not met (WHS = $whs)" }
 puts "HEALTH: PASS"
 exit 0
 EOF

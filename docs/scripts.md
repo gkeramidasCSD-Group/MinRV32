@@ -184,7 +184,7 @@ The steps, in run order:
 | `riscv-tests` | `run_riscv_tests.sh` in both hazard modes |
 | `digitaljs-sim` | `run_digitaljs.sh`: simulates the DigitalJS circuit of the core with three programs |
 | `vivado-sim` | `vivado_project.tcl` for the first board, then an XSim simulation that must print `TEST PASSED` |
-| `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
+| `vivado-impl` | For each board: `vivado_project.tcl`, synthesis, implementation and bitstream. It fails if the synthesized design has no `MARK_DEBUG` nets or no block RAM cells, or if setup or hold timing is not met. It prints the core clock and an estimate of the highest core clock that would meet timing (core clock period minus the worst slack, as a frequency). |
 | `latex` | `make -C latex pdf` |
 | `clean` | `clean.sh`, then checks that `build/` was removed |
 
