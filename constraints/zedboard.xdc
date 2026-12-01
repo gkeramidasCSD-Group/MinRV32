@@ -9,6 +9,10 @@
 # oscillator routed to GCLK (Y9), and we use the center pushbutton BTNC for
 # reset.
 #
+# I/O voltages: the clock (bank 13) and the LED (bank 33) are in 3.3 V banks.
+# The pushbutton is in bank 34, which is supplied by Vadj. The jumper J18 of the
+# board selects Vadj; the default is 1.8 V.
+#
 # Board reference: Avnet ZedBoard Hardware User's Guide.
 # ----------------------------------------------------------------------------
 
@@ -22,9 +26,10 @@ set_property IOSTANDARD LVCMOS33 [get_ports clk]
 # be the real board clock period.
 create_clock -period 10.000 -name sys_clk [get_ports clk]
 
-# Center pushbutton (BTNC) -> reset (pin P16)
+# Center pushbutton (BTNC) -> reset (pin P16, bank 34). LVCMOS18 matches the
+# default Vadj of 1.8 V. If J18 selects another voltage, use LVCMOS25 or LVCMOS33.
 set_property PACKAGE_PIN P16 [get_ports reset]
-set_property IOSTANDARD LVCMOS33 [get_ports reset]
+set_property IOSTANDARD LVCMOS18 [get_ports reset]
 
 # Execution-activity LED -> LD0 (pin T22). Driven inside fpga_top by an
 # XOR-reduction of every observation signal from `top`, so the pattern has
