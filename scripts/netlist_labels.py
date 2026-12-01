@@ -42,12 +42,21 @@ def demangle_ghdl_names(data: dict) -> None:
     """Strip GHDL generic-hash suffixes from module names in place."""
     modules = data.get("modules", {})
 
-    # Build rename map: mangled name -> base name.
+    # Build rename map: mangled name -> base name. When two modules have the
+    # same base name (one entity with different generics), only the first gets
+    # it; the others are numbered (name, name_v2, name_v3, ...). Giving them the
+    # same name would replace all of them by one, silently.
     rename_map: dict[str, str] = {}
-    for name in list(modules):
+    taken = {name for name in modules if not _GHDL_HASH_RE.match(name)}
+    for name in sorted(modules):
         m = _GHDL_HASH_RE.match(name)
-        if m:
-            rename_map[name] = m.group(1)
+        if not m:
+            continue
+        new, n = m.group(1), 2
+        while new in taken:
+            new, n = f"{m.group(1)}_v{n}", n + 1
+        taken.add(new)
+        rename_map[name] = new
 
     if not rename_map:
         return
