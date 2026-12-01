@@ -50,7 +50,8 @@ read-data mux with the synchronous BRAM output timing.
 The provided linker script enforces the memory map:
 \begin{itemize}[leftmargin=*]
   \item \texttt{.text} and \texttt{.rodata} go to IMEM at \texttt{0x0000\_0000} (the PC resets to zero).
-  \item \texttt{.data} (and small-data \texttt{.sdata}) live in DMEM at runtime but are placed \emph{in the ELF load image} so the build can initialize DMEM before releasing reset.
+  \item \texttt{.data} (and small-data \texttt{.sdata}) live in DMEM. The build extracts them from the ELF into a hex file that initializes DMEM.
+  \item \texttt{.signature} reserves the 256 bytes at \texttt{0x2000\_0100} for test results; \texttt{.data} and \texttt{.bss} come after it.
   \item \texttt{.bss} (and \texttt{.sbss}) start as zero, because the memory is zero at the start of a simulation and after FPGA configuration, and do not need hex initialization data.
   \item \texttt{\_\_stack\_top} is set to the top of DMEM so freestanding startup code can initialize \texttt{sp}.
   \item \texttt{.note} sections are discarded, and the link stops with an error if \texttt{.text} does not start at \texttt{0x0000\_0000}. Some toolchains, for example the RISC-V GCC that comes with AMD Vitis, add a build-ID note section by default; placed in front of \texttt{.text}, it would move the code away from the address where the IMEM image starts.
@@ -69,8 +70,8 @@ The golden signatures are generated on the Spike ISA simulator
 (Section~\ref{sec:spike-golden}). Spike reserves the low addresses for its debug
 module and boot ROM, so \texttt{link\_spike.ld} places the code at
 \texttt{0x8000\_0000} and keeps DMEM, the stack, and the signature window at
-their MinRV32 addresses. \texttt{.data} is placed at its run address, so Spike's
-ELF loader preloads DMEM as \texttt{<name>.data.hex} does on the core.
+their MinRV32 addresses. This is the only difference from \texttt{link.ld}. Spike's
+ELF loader preloads \texttt{.data} as \texttt{<name>.data.hex} does on the core.
 \texttt{build\_prog.sh} selects it through the \texttt{LINKER\_SCRIPT}
 environment variable. Section~\ref{sec:spike-addr} explains which signature
 values this affects.
@@ -119,8 +120,7 @@ needed now. Required changes:
   \item \textbf{Memories.} No change: \texttt{imem\_dp} and \texttt{dmem} index
   only the low address bits.
   \item \textbf{Linker script.} Set \texttt{IMEM ORIGIN = 0x80000000} in
-  \texttt{link.ld} and remove \texttt{AT>IMEM} (nothing copies \texttt{.data}
-  from its load address). Delete \texttt{link\_spike.ld} and the
+  \texttt{link.ld}. Delete \texttt{link\_spike.ld} and the
   \texttt{LINKER\_SCRIPT} override in \texttt{gen\_golden.sh}.
   \item \textbf{Documentation.} Update the address tables, remove the
   code-address rule, and update examples that show PC values.

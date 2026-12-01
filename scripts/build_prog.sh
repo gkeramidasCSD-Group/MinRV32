@@ -152,14 +152,17 @@ echo "[GCC] ${SRC} -> ${ELF}"
 echo "[OBJCOPY] extracting .text/.rodata"
 "${RISCV_OBJCOPY}" -O binary -j .text -j .text.* -j .rodata -j .rodata.* "${ELF}" "${TEXT_BIN}"
 
-# Extract .data/.sdata into a flat binary. If the ELF has no such sections,
-# objcopy may fail or produce an empty file - in either case we create an
-# empty DATA_BIN so downstream steps always have a valid (possibly zero-size)
-# input file.
+# Extract .data/.sdata into a flat binary that starts at the first byte of DMEM
+# (.dmem_base in the linker script). The gap up to .data is filled with zeros. A
+# program without initialized data gets an empty DATA_BIN, so that downstream
+# steps always have a valid input file.
 echo "[OBJCOPY] extracting .data/.sdata"
 if ! "${RISCV_OBJCOPY}" -O binary -j .data -j .data.* -j .sdata -j .sdata.* "${ELF}" "${DATA_BIN}" 2>/dev/null \
    || [[ ! -s "${DATA_BIN}" ]]; then
   : > "${DATA_BIN}"
+else
+  "${RISCV_OBJCOPY}" -O binary --gap-fill 0 \
+    -j .dmem_base -j .data -j .data.* -j .sdata -j .sdata.* "${ELF}" "${DATA_BIN}"
 fi
 
 # ----------------------- Convert binary -> hex words -------------------------
@@ -189,7 +192,7 @@ Artifacts written to ${BUILD_DIR}:
 ${ASM_NOTE}
 Sizes:
   - text/rodata: ${TEXT_BYTES} bytes (${TEXT_WORDS} words)  [IMEM capacity: ${IMEM_BYTES} bytes]
-  - data/sdata : ${DATA_BYTES} bytes (${DATA_WORDS} words)  [DMEM capacity: ${DMEM_BYTES} bytes]
+  - data image : ${DATA_BYTES} bytes (${DATA_WORDS} words, from the start of DMEM)  [DMEM capacity: ${DMEM_BYTES} bytes]
 
 EOF
 
@@ -197,5 +200,5 @@ if (( TEXT_BYTES > IMEM_BYTES )); then
   echo "warning: .text/.rodata image exceeds IMEM capacity (${TEXT_BYTES} > ${IMEM_BYTES} bytes)" >&2
 fi
 if (( DATA_BYTES > DMEM_BYTES )); then
-  echo "warning: .data/.sdata image exceeds DMEM capacity (${DATA_BYTES} > ${DMEM_BYTES} bytes)" >&2
+  echo "warning: data image exceeds DMEM capacity (${DATA_BYTES} > ${DMEM_BYTES} bytes)" >&2
 fi

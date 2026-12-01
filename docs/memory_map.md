@@ -31,7 +31,7 @@ intentionally unused in that helper.
 `link.ld` is a conventional bare-metal RISC-V linker script tailored to the memory map above. It serves three purposes:
 
 1. **Locks sections to explicit regions** - `.text` and `.rodata` are emitted into `IMEM`, while `.data` and `.bss` are placed in `DMEM`.
-2. **Ensures loaders get the right initialization data** - `.data` lives in DMEM at runtime but is copied out of the ELF image that resides in IMEM (`AT>IMEM` in the script). This allows `scripts/build_prog.sh` to extract a `prog.data.hex` file containing the initialized bytes that should be written into data memory before releasing reset.
+2. **Ensures the memories get the right initialization data** - `scripts/build_prog.sh` extracts `.data` from the ELF into `<name>.data.hex`, which holds the initial contents of data memory from its first byte on. The core starts with the data already in place, so no startup code has to copy it.
 3. **Defines runtime symbols** - `ENTRY(_start)` makes sure the linker keeps the startup stub at the beginning of `.text`, and `__stack_top` gives the bootstrap code a reliable stack pointer location.
 
 Important snippets from `link.ld`:
@@ -48,16 +48,19 @@ MEMORY {
   *(.rodata .rodata.*)
 } > IMEM
 
-.data : ALIGN(4) {
-  *(.data .data.*)
-  *(.sdata .sdata.*)
-  __data_end = .;
-} > DMEM AT>IMEM
+.dmem_base : {
+  BYTE(0)
+} > DMEM
 
 .signature (ORIGIN(DMEM) + 0x100) (NOLOAD) : {
   __signature_start = .;
   . += 0x100;
   __signature_end = .;
+} > DMEM
+
+.data : ALIGN(4) {
+  *(.data .data.*)
+  *(.sdata .sdata.*)
 } > DMEM
 
 .bss (NOLOAD) : ALIGN(4) {
@@ -73,8 +76,8 @@ PROVIDE(__stack_top = ORIGIN(DMEM) + LENGTH(DMEM));
 
 - The `MEMORY` block declares the two address ranges so `ld` knows where each section can live and what attributes (read/execute vs. read/write) they carry.
 - `.text` globs `.init`, `.text`, and `.rodata` so both code and constants land in the instruction memory hex file. The project links everything as read/execute only.
-- `.data` is aligned to 4 bytes, dropped into DMEM, but tagged `AT>IMEM` so its load image is bundled with `.text` in the ELF. That way the simulator knows what values need to be pre-initialized in data memory before execution starts.
-- `.signature` reserves the 256 bytes at `0x2000_0100` for test results. `.data` must fit in the 256 bytes below it (the link fails otherwise), and `.bss` starts after it at `0x2000_0200`, so no variable can share an address with a result.
+- `.dmem_base` is one byte at the start of DMEM. `build_prog.sh` extracts it together with `.data`, so the data image always starts at `0x2000_0000`.
+- `.signature` reserves the 256 bytes at `0x2000_0100` for test results. `.data` and then `.bss` come after it, from `0x2000_0200` on, so no variable can share an address with a result.
 - `.bss` is marked `NOLOAD`: its bytes are not in the ELF. Memory is zero when a simulation starts and when the FPGA is configured, so `.bss` starts as zero. Nothing clears it later: the programs have no startup code for that, and the reset button does not change the memory (see [Vivado instructions](vivado_instructions.md#how-reset-behaves-on-the-board)).
 - `__stack_top` ends up at `0x2000_0000 + 8K` (default `0x2000_2000`), which matches the top of DMEM. Startup assembly simply loads this symbol into `sp`, and the stack grows downward within data memory.
 
@@ -88,7 +91,7 @@ PROVIDE(__stack_top = ORIGIN(DMEM) + LENGTH(DMEM));
 
 ### Spike variant: `link_spike.ld`
 
-`scripts/gen_golden.sh` runs the tests on the Spike ISA simulator to produce the golden `.sig` files. Spike reserves the low address space for its debug module (`0x0000_0000`-`0x0000_0FFF`) and boot ROM (from `0x1000`), so instruction memory cannot sit at `0x0` there. `link_spike.ld` is a copy of `link.ld` with two changes: code moves to `0x8000_0000`, and `.data` is placed at its run address (no `AT>IMEM`), so Spike's ELF loader preloads DMEM the same way `<name>.data.hex` does on the core.
+`scripts/gen_golden.sh` runs the tests on the Spike ISA simulator to produce the golden `.sig` files. Spike reserves the low address space for its debug module (`0x0000_0000`-`0x0000_0FFF`) and boot ROM (from `0x1000`), so instruction memory cannot sit at `0x0` there. `link_spike.ld` is a copy of `link.ld` with one change: code moves to `0x8000_0000`. Spike's ELF loader preloads `.data`, as `<name>.data.hex` does on the core.
 
 | Item | MinRV32 (`link.ld`) | Spike (`link_spike.ld`) |
 | --- | --- | --- |
@@ -118,7 +121,7 @@ Required changes:
 1. **Reset PC.** The PC register (`pc_reg` in `rtl/fetch_stage.vhd`) is a `pipe_reg` that resets to all zeros. Add a reset-value generic to `pipe_reg` (default zero, so the other pipeline registers do not change), plus a `RESET_PC` generic (default `x"80000000"`) passed down from `top`/`riscvpipe` to `fetch_stage`.
 2. **Load-path decode.** `rtl/top.vhd` sends a load to IMEM port B when `addr < DMEM_BASE_ADDR`. With IMEM above DMEM this test is wrong. Use `addr(31) = '1'` instead (IMEM at `0x8000_0000`, DMEM at `0x2000_0000`); it also needs less logic than the 32-bit compare.
 3. **Memories.** No change: `imem_dp` and `dmem` index only the low address bits, so `0x8000_0000` maps to word 0.
-4. **Linker script.** In `link.ld`, set `IMEM ORIGIN = 0x80000000` and remove `AT>IMEM` from `.data`. Nothing copies `.data` from its load address: the core preloads DMEM from `<name>.data.hex`, and `objcopy -j .data -O binary` writes the same bytes either way. Delete `link_spike.ld` and the `LINKER_SCRIPT=` override in `scripts/gen_golden.sh` (`build_prog.sh` can keep the variable as a general option).
+4. **Linker script.** In `link.ld`, set `IMEM ORIGIN = 0x80000000`. Delete `link_spike.ld` and the `LINKER_SCRIPT=` override in `scripts/gen_golden.sh` (`build_prog.sh` can keep the variable as a general option).
 5. **Documentation.** Update the address tables (this file, `docs/instruction_tests.md`, the LaTeX manual), remove the code-address differences section, and update examples that show PC values (trace excerpts, DigitalJS and ILA descriptions).
 
 Results:
